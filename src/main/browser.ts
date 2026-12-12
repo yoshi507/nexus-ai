@@ -50,14 +50,16 @@ export function normalizeAddressInput(value: unknown): string | null {
   if (!input) return null;
   if (isNavigableUrl(input)) return new URL(input).toString();
   // Bare host, optionally with port/path/query, e.g. muse.ai/chat
-  if (/^[^\s]+\.[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(input) && !input.includes(' ')) {
-    const candidate = `https://${input}`;
+  // (fresh binding: the type guard above narrows `input` to never)
+  const text: string = value.trim();
+  if (/^[^\s]+\.[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(text)) {
+    const candidate = `https://${text}`;
     if (isNavigableUrl(candidate)) return new URL(candidate).toString();
   }
-  if (/^localhost(:\d+)?([/?#]\S*)?$/.test(input)) {
-    return `http://${input}`;
+  if (/^localhost(:\d+)?([/?#]\S*)?$/.test(text)) {
+    return `http://${text}`;
   }
-  return searchUrl(input);
+  return searchUrl(text);
 }
 
 export const zoomLevels = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const;

@@ -5,7 +5,7 @@
 - **Voice chat sound fix.** Provider websites now get an explicit
   permission policy for their sessions: microphone/camera (`media`),
   audio output selection (`speaker-selection`), notifications,
-  fullscreen, clipboard write and embedded sign-in storage access are
+  fullscreen, clipboard read/write and embedded sign-in storage access are
   granted to HTTPS provider pages on both of Electron's permission
   paths (request and check), while geolocation, screen capture,
   HID/serial/USB/Bluetooth device access are
