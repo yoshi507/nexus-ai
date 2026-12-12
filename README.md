@@ -15,16 +15,16 @@ The Windows and macOS builds are not code-signed. Windows SmartScreen may warn �
 On Linux Mint / Debian / Ubuntu:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.1.0/Nexus-AI-1.1.0-linux-amd64.deb
-sudo apt install ./Nexus-AI-1.1.0-linux-amd64.deb
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.0/Nexus-AI-1.2.0-linux-amd64.deb
+sudo apt install ./Nexus-AI-1.2.0-linux-amd64.deb
 ```
 
 Or the AppImage:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.1.0/Nexus-AI-1.1.0-linux-x86_64.AppImage
-chmod +x Nexus-AI-1.1.0-linux-x86_64.AppImage
-./Nexus-AI-1.1.0-linux-x86_64.AppImage
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.0/Nexus-AI-1.2.0-linux-x86_64.AppImage
+chmod +x Nexus-AI-1.2.0-linux-x86_64.AppImage
+./Nexus-AI-1.2.0-linux-x86_64.AppImage
 ```
 
 ## Requirements (from source)
@@ -47,9 +47,14 @@ The first launch opens the six included providers. Sign in directly on each webs
 - Select a provider in the sidebar. Its sign-in is saved in a provider-specific persistent session. Hidden websites **hibernate** after a configurable idle time (Settings → *Hibernate hidden websites*, default 10 minutes) to free memory: the page closes but the sign-in stays saved, and the site reloads when you open it again. Hibernated websites show a ☾ in the sidebar. Set it to *Never* to keep every website loaded.
 - Use the toolbar to navigate backward or forward, refresh the site, or open the current page in your default browser.
 - Open **Settings** to choose a theme, edit or remove providers, or clear a provider's saved cookies and website data.
+- **Liquid glass** appearance (Settings → *Liquid glass*): translucent frosted sidebar, toolbar and dialogs. Choose **Solid** on older computers or if you prefer no transparency.
+- **Browser basics**: address bar with search (Ctrl/Cmd+L), back/forward/reload/stop, sign-in popups, downloads with progress, find in page (Ctrl/Cmd+F), zoom remembered per website (Ctrl/Cmd +/−/0), right-click menus, fullscreen (F11), print (Ctrl/Cmd+P), save page (Ctrl/Cmd+S), and Ctrl/Cmd+Tab or Ctrl/Cmd+1–9 to switch websites.
+- Voice chat works on provider sites: microphone/camera, audio playback and output-device selection are granted to HTTPS provider pages (see *Security and privacy*). Screen sharing asks you to pick a screen or window first.
 - Add custom providers using an HTTPS website address. Website providers are regular browser sessions; sites may restrict embedded use or require you to continue in your external browser.
 
-Provider definitions and theme are saved in Electron's application user-data directory. Website session data is stored separately by Electron for each provider in that same user-data area. Removing a provider clears its saved site data.
+Nexus AI is not a full general-purpose browser: it has no extensions, account sync, built-in password manager, bookmarks/history pages, or HTTP basic-auth dialog. For those, use **Open in browser**.
+
+Provider definitions, theme, liquid-glass choice and per-website zoom are saved in Electron's application user-data directory. Website session data is stored separately by Electron for each provider in that same user-data area. Removing a provider clears its saved site data.
 
 ## Build
 
@@ -69,4 +74,4 @@ npm test
 
 ## Security and privacy
 
-Website views use separate `persist:` session partitions with context isolation, sandboxing, web security, and Node integration disabled. The application does not inject scripts into provider websites, bypass their authentication or security controls, or transmit your website credentials.
+Website views use separate `persist:` session partitions with context isolation, sandboxing, web security, and Node integration disabled. Each provider session has an explicit permission policy (`src/main/permissions.ts`): HTTPS provider pages are granted microphone/camera, audio output selection, notifications, fullscreen, clipboard write and embedded sign-in storage access so voice chat works, while geolocation, screen capture, clipboard reading and HID/serial/USB/Bluetooth device access are denied. The app's own window is granted no web permissions. The application does not inject scripts into provider websites, bypass their authentication or security controls, or transmit your website credentials.

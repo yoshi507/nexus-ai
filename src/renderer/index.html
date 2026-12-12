@@ -99,7 +99,7 @@
     }
     .sidebar-action:hover { background: var(--surface); color: var(--text); }
     .plus { color: var(--accent); font-size: 19px; font-weight: 300; }
-    .main-area { display: grid; grid-template-rows: 66px auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+    .main-area { display: grid; grid-template-rows: 66px auto auto auto minmax(0, 1fr); min-width: 0; min-height: 0; }
     .toolbar {
       display: flex; align-items: center; gap: 9px; min-width: 0; padding: 0 19px;
       border-bottom: 1px solid var(--line); background: var(--sidebar);
@@ -132,7 +132,7 @@
     .site-error.visible { display: flex; }
     .site-error-message { flex: 1; min-width: 0; }
     .site-error button { border: 0; background: transparent; color: var(--danger); font-weight: 650; cursor: pointer; }
-    .web-content { grid-row: 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
+    .web-content { grid-row: 5; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
     .empty-state {
       display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
       background: radial-gradient(ellipse at 50% 35%, rgba(119,93,196,.12), transparent 55%), var(--bg);
@@ -202,6 +202,99 @@
     }
     .toast.visible { opacity: 1; transform: translateY(0); }
     .toast.error { border-color: rgba(242,123,134,.4); color: var(--danger); }
+
+    /* Liquid glass: translucent shell surfaces with blur, saturation,
+       a specular top edge and an aurora backdrop to refract. Blur is
+       only over the shell (sidebar/toolbar/dialogs), never over the
+       provider page, so it stays cheap on old hardware. Solid mode
+       and prefers-reduced-transparency remove blur entirely. */
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(560px 380px at 8% -6%, rgba(139,108,255,.34), transparent 62%),
+        radial-gradient(520px 360px at 96% 4%, rgba(64,196,255,.22), transparent 60%),
+        radial-gradient(640px 460px at 55% 112%, rgba(255,110,199,.16), transparent 62%);
+      opacity: 0; transition: opacity .25s ease;
+    }
+    :root[data-glass="liquid"] body::before { opacity: 1; }
+    :root[data-glass="liquid"] .sidebar,
+    :root[data-glass="liquid"] .toolbar {
+      background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.03) 42%, rgba(255,255,255,.06));
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(255,255,255,.04);
+    }
+    :root[data-theme="light"][data-glass="liquid"] .sidebar,
+    :root[data-theme="light"][data-glass="liquid"] .toolbar {
+      background: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.34) 45%, rgba(255,255,255,.48));
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.85), inset 0 -1px 0 rgba(24,32,48,.05);
+    }
+    :root[data-glass="liquid"] .provider-item.active,
+    :root[data-glass="liquid"] .toolbar-button.primary,
+    :root[data-glass="liquid"] .address-bar,
+    :root[data-glass="liquid"] .find-bar,
+    :root[data-glass="liquid"] .download-bar {
+      background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+      border: 1px solid rgba(255,255,255,.18);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 6px 18px rgba(0,0,0,.16);
+      backdrop-filter: blur(14px) saturate(160%);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+    }
+    :root[data-glass="liquid"] .dialog,
+    :root[data-glass="liquid"] .toast {
+      background: linear-gradient(165deg, rgba(38,44,62,.82), rgba(20,24,36,.78));
+      border: 1px solid rgba(255,255,255,.16);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.22), var(--shadow);
+      backdrop-filter: blur(22px) saturate(165%);
+      -webkit-backdrop-filter: blur(22px) saturate(165%);
+    }
+    :root[data-theme="light"][data-glass="liquid"] .dialog,
+    :root[data-theme="light"][data-glass="liquid"] .toast {
+      background: linear-gradient(165deg, rgba(255,255,255,.86), rgba(244,247,252,.8));
+      border-color: rgba(255,255,255,.7);
+    }
+    :root[data-glass="liquid"] .brand-mark {
+      background: linear-gradient(145deg, rgba(190,168,255,.9), rgba(116,84,215,.82));
+      border: 1px solid rgba(255,255,255,.45);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.65), 0 8px 22px rgba(130,98,220,.35);
+    }
+    :root[data-glass="solid"] .sidebar,
+    :root[data-glass="solid"] .toolbar,
+    :root[data-glass="solid"] .modal { backdrop-filter: none; -webkit-backdrop-filter: none; }
+    @media (prefers-reduced-transparency: reduce) {
+      body::before { display: none; }
+      .sidebar, .toolbar, .dialog, .toast, .modal,
+      .provider-item.active, .address-bar, .find-bar, .download-bar {
+        backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+    .brand-mark svg { width: 24px; height: 24px; }
+    .address-bar {
+      display: flex; align-items: center; flex: 1 1 280px; min-width: 120px; max-width: 640px;
+      height: 36px; padding: 0 6px 0 12px; border: 1px solid var(--line); border-radius: 999px;
+      background: var(--surface);
+    }
+    .address-bar:focus-within { border-color: var(--accent); }
+    .address-lock { flex: 0 0 auto; color: var(--muted); font-size: 11px; margin-right: 7px; }
+    .address-bar input {
+      flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+      background: transparent; color: var(--text); font-size: 12px; user-select: text;
+    }
+    .address-bar input:focus { border-color: transparent; }
+    .find-bar, .download-bar {
+      display: none; align-items: center; gap: 8px; min-height: 42px;
+      padding: 5px 19px; border-bottom: 1px solid var(--line); background: var(--sidebar);
+    }
+    .find-bar.visible, .download-bar.visible { display: flex; }
+    .find-bar input { width: 260px; height: 32px; user-select: text; }
+    .find-count { color: var(--muted); font-size: 11px; min-width: 64px; }
+    .download-item { display: flex; align-items: center; gap: 9px; font-size: 11px; }
+    .download-progress { width: 130px; height: 6px; border-radius: 3px; background: var(--surface); overflow: hidden; }
+    .download-progress i { display: block; height: 100%; background: var(--accent); }
+    .download-bar button { border: 0; background: transparent; color: var(--accent); font-weight: 650; cursor: pointer; }
     @media (max-width: 760px) {
       .app { grid-template-columns: 190px minmax(0, 1fr); }
       .brand { padding: 0 14px; }
@@ -216,7 +309,7 @@
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">N</div>
+        <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="5.5" fill="#fff"/><circle cx="10" cy="13" r="3.4" fill="#cfe6ff"/><circle cx="38" cy="12" r="3" fill="#ffd7f2"/><circle cx="39" cy="36" r="3.6" fill="#c9fff1"/><circle cx="11" cy="37" r="2.8" fill="#ffe9bd"/><path d="M13 15.5 20 20.5M35.5 14.5 28 20.5M35.5 33.5 28.5 27.5M13.5 34.5 20 27.5" stroke="rgba(255,255,255,.85)" stroke-width="2.4" stroke-linecap="round"/></svg></div>
         <div><div class="brand-name">Nexus AI</div><div class="brand-caption">YOUR AI WORKSPACE</div></div>
       </div>
       <div class="section-label">Your websites</div>
@@ -237,14 +330,22 @@
           </button>
         </div>
         <span class="toolbar-divider"></span>
-        <span class="page-title" id="current-provider-name">Nexus AI</span>
-        <span class="page-meta" id="site-address"></span>
-        <span class="toolbar-spacer"></span>
+        <form class="address-bar" id="address-form">
+          <span class="address-lock" id="address-lock" aria-hidden="true">🔒</span>
+          <input id="address-input" type="text" spellcheck="false" autocomplete="off"
+            aria-label="Address and search" placeholder="Search or enter website address">
+        </form>
+        <span class="page-title hidden" id="current-provider-name">Nexus AI</span>
+        <span class="page-meta hidden" id="site-address"></span>
         <span class="loading-label" id="loading-indicator"><i class="spinner"></i>Loading</span>
         <div id="provider-actions">
           <button class="toolbar-button" id="refresh-button" type="button" title="Refresh website" aria-label="Refresh website">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
           </button>
+          <button class="toolbar-button" id="zoom-out-button" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+          <button class="toolbar-button" id="zoom-reset-button" type="button" title="Reset zoom" aria-label="Reset zoom">100%</button>
+          <button class="toolbar-button" id="zoom-in-button" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+          <button class="toolbar-button" id="find-button" type="button" title="Find in page" aria-label="Find in page">⌕</button>
           <button class="toolbar-button primary" id="external-button" type="button">Open in browser ↗</button>
         </div>
         <button class="toolbar-button" id="settings-button" type="button" title="Settings" aria-label="Settings">⚙</button>
@@ -253,10 +354,18 @@
         <span class="site-error-message" id="site-error-message"></span>
         <button type="button" id="error-external-button">Open in browser ↗</button>
       </div>
+      <div class="find-bar" id="find-bar">
+        <input id="find-input" type="text" placeholder="Find in page" aria-label="Find in page">
+        <span class="find-count" id="find-count"></span>
+        <button class="toolbar-button" id="find-previous" type="button" aria-label="Previous match">↑</button>
+        <button class="toolbar-button" id="find-next" type="button" aria-label="Next match">↓</button>
+        <button class="toolbar-button" id="find-close" type="button" aria-label="Close find">×</button>
+      </div>
+      <div class="download-bar" id="download-bar" aria-live="polite"></div>
       <section class="web-content" id="web-content">
         <div class="empty-state" id="empty-state">
           <div class="empty-card">
-            <div class="empty-orb">✦</div>
+            <div class="empty-orb" aria-hidden="true"><svg viewBox="0 0 48 48" width="34" height="34" fill="none"><circle cx="24" cy="24" r="5.5" fill="currentColor"/><circle cx="10" cy="13" r="3.4" fill="currentColor" opacity=".65"/><circle cx="38" cy="12" r="3" fill="currentColor" opacity=".65"/><circle cx="39" cy="36" r="3.6" fill="currentColor" opacity=".65"/><circle cx="11" cy="37" r="2.8" fill="currentColor" opacity=".65"/><path d="M13 15.5 20 20.5M35.5 14.5 28 20.5M35.5 33.5 28.5 27.5M13.5 34.5 20 27.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity=".8"/></svg></div>
             <h1>Your AI, all in one place</h1>
             <p>Add a website to get started. Sign in directly with each provider—your sessions stay separate and on this device.</p>
             <button class="action-button" id="empty-add-provider" type="button">Add your first website</button>
@@ -278,6 +387,12 @@
           <select id="theme-select">
             <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
           </select>
+          <label class="setting-label" for="glass-select">Liquid glass</label>
+          <select id="glass-select">
+            <option value="liquid">Liquid glass</option>
+            <option value="solid">Solid — faster on older computers</option>
+          </select>
+          <p class="setting-hint">Liquid glass gives the sidebar, toolbar and dialogs a translucent, frosted finish. Choose Solid if Nexus AI feels slow, or if you prefer no transparency.</p>
           <label class="setting-label" for="hibernate-select">Hibernate hidden websites</label>
           <select id="hibernate-select">
             <option value="0">Never — keep every website loaded</option>

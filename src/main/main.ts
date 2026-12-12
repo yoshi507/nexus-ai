@@ -1,29 +1,60 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
+  desktopCapturer,
+  dialog,
   ipcMain,
   Menu,
+  Notification,
   shell,
   session,
+  systemPreferences,
   WebContentsView,
+  type DownloadItem,
+  type MenuItemConstructorOptions,
   type Rectangle,
-  type Session
+  type Session,
+  type WebContents
 } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { defaultProviders, isValidUrl, normalizeProvider, type Provider } from './providers';
+import { defaultProviders, normalizeProvider, type Provider } from './providers';
 import {
   defaultHibernateMinutes,
   msUntilHibernate,
   normalizeHibernateMinutes,
   type HibernateMinutes
 } from './hibernation';
+import { isProviderPermissionAllowed, macMediaAccessTypes } from './permissions';
+import {
+  clampZoom,
+  externalUrlToOpen,
+  isNavigableUrl,
+  normalizeAddressInput,
+  safeDownloadName,
+  shortcutAction,
+  stepZoom,
+  type ShortcutAction
+} from './browser';
 
 type AppSettings = {
   providers: Provider[];
   theme: 'dark' | 'light' | 'system';
+  /** Liquid glass shell treatment, or solid (faster on old hardware). */
+  glass: 'liquid' | 'solid';
   activeProviderId: string;
   hibernateAfterMinutes: HibernateMinutes;
+  zoomByProvider: Record<string, number>;
+};
+
+type DownloadState = {
+  id: number;
+  filename: string;
+  receivedBytes: number;
+  totalBytes: number;
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
+  savePath: string;
 };
 
 type ProviderState = {
@@ -32,6 +63,8 @@ type ProviderState = {
   canGoBack: boolean;
   canGoForward: boolean;
   url: string;
+  title: string;
+  zoom: number;
   error?: string;
 };
 
@@ -51,7 +84,14 @@ function loadSettings(): AppSettings {
           providers,
           theme: saved.theme === 'light' || saved.theme === 'system' ? saved.theme : 'dark',
           activeProviderId: typeof saved.activeProviderId === 'string' ? saved.activeProviderId : '',
-          hibernateAfterMinutes: normalizeHibernateMinutes(saved.hibernateAfterMinutes)
+          glass: saved.glass === 'solid' ? 'solid' : 'liquid',
+          hibernateAfterMinutes: normalizeHibernateMinutes(saved.hibernateAfterMinutes),
+          zoomByProvider:
+            saved.zoomByProvider && typeof saved.zoomByProvider === 'object'
+              ? Object.fromEntries(
+                  Object.entries(saved.zoomByProvider).map(([id, zoom]) => [id, clampZoom(zoom)])
+                )
+              : {}
         };
       }
     }
@@ -63,8 +103,10 @@ function loadSettings(): AppSettings {
   return {
     providers: [...defaultProviders],
     theme: 'dark',
+    glass: 'liquid',
     activeProviderId: 'chatgpt',
-    hibernateAfterMinutes: defaultHibernateMinutes
+    hibernateAfterMinutes: defaultHibernateMinutes,
+    zoomByProvider: {}
   };
 }
 
@@ -79,6 +121,18 @@ const hibernatedProviderIds = new Set<string>();
 const hibernateTimers = new Map<string, NodeJS.Timeout>();
 const providerLastUsedAt = new Map<string, number>();
 const providerLastUrl = new Map<string, string>();
+const downloads = new Map<number, DownloadState>();
+let nextDownloadId = 1;
+
+function emitDownloads(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('download-state', [...downloads.values()].slice(-5));
+}
+
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+}
 
 function saveSettings(): void {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
@@ -100,6 +154,8 @@ function emitProviderState(providerId: string, error?: string): void {
       canGoBack: false,
       canGoForward: false,
       url: providerLastUrl.get(providerId) ?? provider?.url ?? '',
+      title: provider?.name ?? '',
+      zoom: clampZoom(settings.zoomByProvider[providerId] ?? 1),
       ...(error ? { error } : {})
     };
     mainWindow.webContents.send('provider-state', state);
@@ -112,15 +168,147 @@ function emitProviderState(providerId: string, error?: string): void {
     canGoBack: webContents.navigationHistory.canGoBack(),
     canGoForward: webContents.navigationHistory.canGoForward(),
     url: webContents.getURL(),
+    title: webContents.getTitle(),
+    zoom: webContents.getZoomFactor(),
     ...(error ? { error } : {})
   };
   mainWindow.webContents.send('provider-state', state);
+}
+
+/**
+ * Install the permission policy from permissions.ts on a provider
+ * session. Both Electron paths must be handled: the request handler
+ * (e.g. `getUserMedia()`) and the synchronous check handler
+ * (`navigator.permissions.query()` and Chromium's pre-flight checks).
+ * Handling only one leaves voice sites able to connect a call but
+ * unable to capture or play audio. Device access (HID/serial/USB)
+ * and Bluetooth choosers are denied outright.
+ */
+function configureProviderSession(providerSession: Session): void {
+  providerSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const requestingUrl =
+      details.requestingUrl || webContents?.getURL() || '';
+    if (!isProviderPermissionAllowed(permission, requestingUrl)) {
+      callback(false);
+      return;
+    }
+    if (permission === 'media' && process.platform === 'darwin') {
+      // macOS gates microphone/camera behind TCC as well; without an
+      // explicit ask the capture stream can come back silent/dead.
+      const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes;
+      void Promise.all(
+        macMediaAccessTypes(mediaTypes).map((mediaType) =>
+          systemPreferences.askForMediaAccess(mediaType).catch(() => false)
+        )
+      ).then((grants) => callback(grants.every(Boolean)));
+      return;
+    }
+    callback(true);
+  });
+  providerSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
+    isProviderPermissionAllowed(permission, requestingOrigin)
+  );
+  providerSession.setDevicePermissionHandler(() => false);
+  providerSession.setSpellCheckerEnabled(true);
+  try {
+    providerSession.setSpellCheckerLanguages(['en-GB', 'en-US']);
+  } catch {
+    // Language packs vary by platform; spellcheck stays on with defaults.
+  }
+
+  // Screen share: let the user pick a screen/window in a native dialog.
+  // The site only gets a stream after that explicit choice.
+  providerSession.setDisplayMediaRequestHandler((request, callback) => {
+    void (async () => {
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['screen', 'window'],
+          thumbnailSize: { width: 0, height: 0 }
+        });
+        if (sources.length === 0 || !mainWindow) {
+          callback({});
+          return;
+        }
+        const choices = sources.slice(0, 8);
+        const result = await dialog.showMessageBox(mainWindow, {
+          type: 'question',
+          title: 'Share your screen?',
+          message: 'A website wants to share your screen. Choose what to share:',
+          buttons: [...choices.map((source) => source.name.slice(0, 60)), 'Cancel'],
+          cancelId: choices.length,
+          defaultId: choices.length
+        });
+        const chosen = choices[result.response];
+        callback(chosen ? { video: chosen } : {});
+      } catch {
+        callback({});
+      }
+    })();
+    void request;
+  });
+
+  providerSession.on('will-download', (_event, item: DownloadItem) => {
+    void handleDownload(item);
+  });
+}
+
+async function handleDownload(item: DownloadItem): Promise<void> {
+  const filename = safeDownloadName(item.getFilename());
+  const options = {
+    title: 'Save download',
+    defaultPath: path.join(app.getPath('downloads'), filename)
+  };
+  const result = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, options)
+    : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) {
+    item.cancel();
+    return;
+  }
+  item.setSavePath(result.filePath);
+  const id = nextDownloadId;
+  nextDownloadId += 1;
+  const state: DownloadState = {
+    id,
+    filename,
+    receivedBytes: 0,
+    totalBytes: item.getTotalBytes(),
+    state: 'progressing',
+    savePath: result.filePath
+  };
+  downloads.set(id, state);
+  emitDownloads();
+  item.on('updated', (_event, downloadState) => {
+    state.receivedBytes = item.getReceivedBytes();
+    state.totalBytes = item.getTotalBytes();
+    state.state = downloadState === 'interrupted' ? 'interrupted' : 'progressing';
+    emitDownloads();
+  });
+  item.once('done', (_event, downloadState) => {
+    state.receivedBytes = item.getReceivedBytes();
+    state.state =
+      downloadState === 'completed'
+        ? 'completed'
+        : downloadState === 'cancelled'
+          ? 'cancelled'
+          : 'interrupted';
+    emitDownloads();
+    if (state.state === 'completed' && Notification.isSupported()) {
+      const notification = new Notification({
+        title: 'Download complete',
+        body: filename
+      });
+      notification.on('click', () => shell.showItemInFolder(state.savePath));
+      notification.show();
+    }
+  });
 }
 
 function providerSession(providerId: string): Session {
   const existing = providerSessions.get(providerId);
   if (existing) return existing;
   const providerSession = session.fromPartition(`persist:nexus-${providerId}`);
+  configureProviderSession(providerSession);
   providerSessions.set(providerId, providerSession);
   return providerSession;
 }
@@ -164,7 +352,7 @@ function hibernateProvider(providerId: string): boolean {
   if (!view) return false;
   clearHibernateTimer(providerId);
   const currentUrl = view.webContents.getURL();
-  if (isValidUrl(currentUrl)) providerLastUrl.set(providerId, currentUrl);
+  if (isNavigableUrl(currentUrl)) providerLastUrl.set(providerId, currentUrl);
   mainWindow?.contentView.removeChildView(view);
   view.webContents.close();
   providerViews.delete(providerId);
@@ -172,6 +360,274 @@ function hibernateProvider(providerId: string): boolean {
   emitProviderState(providerId);
   sendMainWindowState();
   return true;
+}
+
+
+function activeContents(): WebContents | null {
+  return providerViews.get(activeProviderId)?.webContents ?? null;
+}
+
+function applyZoom(providerId: string, zoom: number): number {
+  const clamped = clampZoom(zoom);
+  settings.zoomByProvider[providerId] = clamped;
+  saveSettings();
+  providerViews.get(providerId)?.webContents.setZoomFactor(clamped);
+  sendToRenderer('browser-toast', `Zoom ${Math.round(clamped * 100)}%`);
+  return clamped;
+}
+
+async function savePageAs(contents: WebContents): Promise<void> {
+  const title = contents.getTitle().replace(/[^a-z0-9-_ ]/gi, '').trim() || 'page';
+  const options = {
+    title: 'Save page',
+    defaultPath: path.join(app.getPath('downloads'), `${title}.html`),
+    filters: [{ name: 'Web page', extensions: ['html'] }]
+  };
+  const result = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, options)
+    : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) return;
+  await contents.savePage(result.filePath, 'HTMLComplete');
+  sendToRenderer('browser-toast', 'Page saved.');
+}
+
+function runShortcut(action: ShortcutAction, contents: WebContents, providerId: string, isPopup: boolean): void {
+  if (typeof action === 'object') {
+    const provider = settings.providers[action.providerIndex];
+    if (provider && !isPopup) activateProvider(provider.id);
+    return;
+  }
+  switch (action) {
+    case 'reload':
+      contents.reload();
+      break;
+    case 'hard-reload':
+      contents.reloadIgnoringCache();
+      break;
+    case 'stop':
+      if (contents.isLoading()) contents.stop();
+      else if (!isPopup) sendToRenderer('browser-command', 'close-find');
+      break;
+    case 'back':
+      if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+      break;
+    case 'forward':
+      if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
+      break;
+    case 'find':
+      if (!isPopup) sendToRenderer('browser-command', 'find');
+      break;
+    case 'address':
+      if (!isPopup) sendToRenderer('browser-command', 'address');
+      break;
+    case 'print':
+      contents.print();
+      break;
+    case 'save-page':
+      void savePageAs(contents).catch(() =>
+        sendToRenderer('browser-toast', 'Could not save this page.')
+      );
+      break;
+    case 'zoom-in':
+      if (!isPopup) applyZoom(providerId, stepZoom(settings.zoomByProvider[providerId] ?? 1, 1));
+      else contents.setZoomFactor(stepZoom(contents.getZoomFactor(), 1));
+      break;
+    case 'zoom-out':
+      if (!isPopup) applyZoom(providerId, stepZoom(settings.zoomByProvider[providerId] ?? 1, -1));
+      else contents.setZoomFactor(stepZoom(contents.getZoomFactor(), -1));
+      break;
+    case 'zoom-reset':
+      if (!isPopup) applyZoom(providerId, 1);
+      else contents.setZoomFactor(1);
+      break;
+    case 'fullscreen':
+      if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      break;
+    case 'next-provider':
+    case 'previous-provider': {
+      if (isPopup || settings.providers.length === 0) break;
+      const index = settings.providers.findIndex((provider) => provider.id === activeProviderId);
+      const delta = action === 'next-provider' ? 1 : -1;
+      const next =
+        settings.providers[(index + delta + settings.providers.length) % settings.providers.length];
+      if (next) activateProvider(next.id);
+      break;
+    }
+  }
+}
+
+function buildContextMenu(
+  contents: WebContents,
+  providerId: string,
+  params: Electron.ContextMenuParams
+): Menu {
+  const items: MenuItemConstructorOptions[] = [];
+  if (params.linkURL && isNavigableUrl(params.linkURL)) {
+    items.push(
+      {
+        label: 'Open link',
+        click: () => void contents.loadURL(params.linkURL).catch(() => undefined)
+      },
+      {
+        label: 'Open link in browser',
+        click: () => void shell.openExternal(params.linkURL)
+      },
+      { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+      { type: 'separator' }
+    );
+  }
+  if (params.mediaType === 'image' && params.srcURL) {
+    items.push(
+      {
+        label: 'Save image',
+        click: () => contents.downloadURL(params.srcURL)
+      },
+      {
+        label: 'Copy image',
+        click: () => contents.copyImageAt(params.x, params.y)
+      },
+      { type: 'separator' }
+    );
+  }
+  if (params.isEditable) {
+    items.push(
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'selectAll' },
+      { type: 'separator' }
+    );
+  } else if (params.selectionText) {
+    items.push(
+      { role: 'copy' },
+      {
+        label: 'Search the web',
+        click: () => {
+          const url = normalizeAddressInput(params.selectionText);
+          if (url) void contents.loadURL(url).catch(() => undefined);
+        }
+      },
+      { type: 'separator' }
+    );
+  }
+  items.push(
+    {
+      label: 'Back',
+      enabled: contents.navigationHistory.canGoBack(),
+      click: () => contents.navigationHistory.goBack()
+    },
+    {
+      label: 'Forward',
+      enabled: contents.navigationHistory.canGoForward(),
+      click: () => contents.navigationHistory.goForward()
+    },
+    { label: 'Reload', click: () => contents.reload() },
+    { type: 'separator' },
+    {
+      label: 'Zoom in',
+      click: () => applyZoom(providerId, stepZoom(settings.zoomByProvider[providerId] ?? 1, 1))
+    },
+    {
+      label: 'Zoom out',
+      click: () => applyZoom(providerId, stepZoom(settings.zoomByProvider[providerId] ?? 1, -1))
+    },
+    { label: 'Reset zoom', click: () => applyZoom(providerId, 1) },
+    { type: 'separator' },
+    { label: 'Print…', click: () => contents.print() },
+    {
+      label: 'Save page as…',
+      click: () => void savePageAs(contents).catch(() => undefined)
+    },
+    {
+      label: 'Copy page address',
+      click: () => clipboard.writeText(contents.getURL())
+    }
+  );
+  return Menu.buildFromTemplate(items);
+}
+
+/**
+ * Normal-browser behaviour for a provider view or one of its popups:
+ * navigation policy, OAuth-capable popups, external protocols,
+ * shortcuts, context menu, fullscreen and find-in-page reporting.
+ */
+function attachBrowserBehaviour(contents: WebContents, providerId: string, isPopup: boolean): void {
+  contents.setAudioMuted(false);
+  contents.on('select-bluetooth-device', (event, _devices, callback) => {
+    event.preventDefault();
+    callback('');
+  });
+
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isNavigableUrl(url)) {
+      // Allow a real popup window (OAuth/sign-in flows need
+      // window.opener) in the same persistent provider session.
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 560,
+          height: 720,
+          autoHideMenuBar: true,
+          backgroundColor: '#ffffff',
+          webPreferences: {
+            session: contents.session,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webSecurity: true,
+            allowRunningInsecureContent: false,
+            devTools: false,
+            autoplayPolicy: 'no-user-gesture-required',
+            backgroundThrottling: false
+          }
+        }
+      };
+    }
+    const external = externalUrlToOpen(url);
+    if (external) void shell.openExternal(external);
+    return { action: 'deny' };
+  });
+  contents.on('did-create-window', (popup) => {
+    attachBrowserBehaviour(popup.webContents, providerId, true);
+  });
+
+  const guardNavigation = (event: Electron.Event, url: string): void => {
+    if (isNavigableUrl(url) || url === 'about:blank') return;
+    event.preventDefault();
+    const external = externalUrlToOpen(url);
+    if (external) void shell.openExternal(external);
+  };
+  contents.on('will-navigate', guardNavigation);
+  contents.on('will-redirect', guardNavigation);
+
+  contents.on('before-input-event', (event, input) => {
+    const action = shortcutAction(input);
+    if (!action) return;
+    // Escape only stops loading / closes find; let pages use it otherwise.
+    if (action === 'stop' && !contents.isLoading() && isPopup) return;
+    event.preventDefault();
+    runShortcut(action, contents, providerId, isPopup);
+  });
+
+  contents.on('context-menu', (_event, params) => {
+    buildContextMenu(contents, providerId, params).popup({
+      window: BrowserWindow.fromWebContents(contents) ?? mainWindow ?? undefined
+    });
+  });
+
+  contents.on('enter-html-full-screen', () => mainWindow?.setFullScreen(true));
+  contents.on('leave-html-full-screen', () => mainWindow?.setFullScreen(false));
+  contents.on('found-in-page', (_event, result) => {
+    if (!isPopup) {
+      sendToRenderer('find-result', {
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches
+      });
+    }
+  });
 }
 
 function ensureProviderView(provider: Provider): WebContentsView {
@@ -192,34 +648,40 @@ function ensureProviderView(provider: Provider): WebContentsView {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      devTools: false
+      devTools: false,
+      // Voice replies start playing after an async connect, not inside
+      // the click that started the call, so playback must not wait for
+      // a fresh user gesture. And a provider view must never be
+      // background-throttled (hidden views hibernate instead), or
+      // Chromium can pause its timers/media and a call goes silent.
+      autoplayPolicy: 'no-user-gesture-required',
+      backgroundThrottling: false
     }
   });
   const contents = view.webContents;
   contents.setUserAgent(app.userAgentFallback.replace(/\sElectron\/[^\s]+/, ''));
+  attachBrowserBehaviour(contents, provider.id, false);
+  contents.setZoomFactor(clampZoom(settings.zoomByProvider[provider.id] ?? 1));
 
-  contents.setWindowOpenHandler(({ url }) => {
-    if (isValidUrl(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  contents.on('will-navigate', (event, url) => {
-    if (!isValidUrl(url)) event.preventDefault();
-  });
   contents.on('did-start-loading', () => emitProviderState(provider.id));
   contents.on('did-stop-loading', () => emitProviderState(provider.id));
   contents.on('did-navigate', () => emitProviderState(provider.id));
   contents.on('did-navigate-in-page', () => emitProviderState(provider.id));
+  contents.on('page-title-updated', () => emitProviderState(provider.id));
   contents.on('did-fail-load', (_event, code, description, _validatedURL, isMainFrame) => {
     if (isMainFrame && code !== -3) {
       emitProviderState(provider.id, `${description} (${code})`);
     }
+  });
+  contents.on('render-process-gone', (_event, details) => {
+    emitProviderState(provider.id, `The page crashed (${details.reason}). Reload to try again.`);
   });
 
   providerViews.set(provider.id, view);
   providerLastUsedAt.set(provider.id, Date.now());
   if (mainWindow) mainWindow.contentView.addChildView(view);
   const startUrl = providerLastUrl.get(provider.id);
-  void contents.loadURL(isValidUrl(startUrl) ? startUrl : provider.url).catch((error: unknown) => {
+  void contents.loadURL(isNavigableUrl(startUrl) ? startUrl : provider.url).catch((error: unknown) => {
     emitProviderState(provider.id, error instanceof Error ? error.message : 'The website could not be loaded.');
   });
   return view;
@@ -228,6 +690,7 @@ function ensureProviderView(provider: Provider): WebContentsView {
 function appState(): {
   providers: Provider[];
   theme: AppSettings['theme'];
+  glass: AppSettings['glass'];
   activeProviderId: string;
   hibernateAfterMinutes: HibernateMinutes;
   hibernatedProviderIds: string[];
@@ -236,6 +699,7 @@ function appState(): {
   return {
     providers: settings.providers,
     theme: settings.theme,
+    glass: settings.glass,
     activeProviderId,
     hibernateAfterMinutes: settings.hibernateAfterMinutes,
     hibernatedProviderIds: [...hibernatedProviderIds],
@@ -248,6 +712,30 @@ function sendMainWindowState(): void {
   mainWindow.webContents.send('app-state', appState());
 }
 
+
+function activateProvider(providerId: string): void {
+  const provider = settings.providers.find((item) => item.id === providerId);
+  if (!provider) return;
+  const previousProviderId = activeProviderId;
+  if (previousProviderId && previousProviderId !== providerId) {
+    providerViews.get(previousProviderId)?.setVisible(false);
+    providerLastUsedAt.set(previousProviderId, Date.now());
+  }
+  activeProviderId = providerId;
+  settings.activeProviderId = providerId;
+  clearHibernateTimer(providerId);
+  providerLastUsedAt.set(providerId, Date.now());
+  const view = ensureProviderView(provider);
+  view.webContents.setAudioMuted(false);
+  view.setVisible(!settingsViewOpen);
+  if (previousProviderId && previousProviderId !== providerId) {
+    scheduleHibernation(previousProviderId);
+  }
+  saveSettings();
+  emitProviderState(providerId);
+  sendMainWindowState();
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('get-app-state', (event) => {
     if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
@@ -256,24 +744,8 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('switch-provider', (event, providerId: unknown) => {
     if (!isTrustedRenderer(event.sender) || typeof providerId !== 'string') throw new Error('Invalid provider.');
-    const provider = settings.providers.find((item) => item.id === providerId);
-    if (!provider) throw new Error('Provider not found.');
-    const previousProviderId = activeProviderId;
-    if (previousProviderId && previousProviderId !== providerId) {
-      providerViews.get(previousProviderId)?.setVisible(false);
-      providerLastUsedAt.set(previousProviderId, Date.now());
-    }
-    activeProviderId = providerId;
-    clearHibernateTimer(providerId);
-    providerLastUsedAt.set(providerId, Date.now());
-    const view = ensureProviderView(provider);
-    view.setVisible(!settingsViewOpen);
-    if (previousProviderId && previousProviderId !== providerId) {
-      scheduleHibernation(previousProviderId);
-    }
-    saveSettings();
-    emitProviderState(providerId);
-    sendMainWindowState();
+    if (!settings.providers.some((item) => item.id === providerId)) throw new Error('Provider not found.');
+    activateProvider(providerId);
   });
 
   ipcMain.handle('set-hibernate-after', (event, minutes: unknown) => {
@@ -356,7 +828,7 @@ function registerIpcHandlers(): void {
     const provider = settings.providers.find((item) => item.id === activeProviderId);
     if (!provider) throw new Error('No provider is selected.');
     const currentUrl = providerViews.get(provider.id)?.webContents.getURL();
-    await shell.openExternal(isValidUrl(currentUrl) ? currentUrl : provider.url);
+    await shell.openExternal(isNavigableUrl(currentUrl) ? currentUrl : provider.url);
   });
 
   ipcMain.handle('refresh-provider', (event) => {
@@ -386,6 +858,77 @@ function registerIpcHandlers(): void {
       width: Math.max(0, Math.round(width)),
       height: Math.max(0, Math.round(height))
     });
+  });
+
+  ipcMain.handle('set-glass', (event, glass: unknown) => {
+    if (!isTrustedRenderer(event.sender) || (glass !== 'liquid' && glass !== 'solid')) {
+      throw new Error('Invalid appearance setting.');
+    }
+    settings.glass = glass;
+    saveSettings();
+    sendMainWindowState();
+  });
+
+  ipcMain.handle('navigate-to', async (event, input: unknown) => {
+    if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
+    const url = normalizeAddressInput(input);
+    const contents = activeContents();
+    if (!url || !contents) throw new Error('Enter a website address or search.');
+    await contents.loadURL(url).catch((error: unknown) => {
+      emitProviderState(
+        activeProviderId,
+        error instanceof Error ? error.message : 'The website could not be loaded.'
+      );
+    });
+  });
+
+  ipcMain.handle('stop-loading', (event) => {
+    if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
+    activeContents()?.stop();
+  });
+
+  ipcMain.handle('find-in-page', (event, text: unknown, forward: unknown, findNext: unknown) => {
+    if (!isTrustedRenderer(event.sender) || typeof text !== 'string') return;
+    const contents = activeContents();
+    if (!contents) return;
+    if (!text) {
+      contents.stopFindInPage('clearSelection');
+      return;
+    }
+    contents.findInPage(text, { forward: forward !== false, findNext: findNext === true });
+  });
+
+  ipcMain.handle('stop-find', (event) => {
+    if (!isTrustedRenderer(event.sender)) return;
+    activeContents()?.stopFindInPage('clearSelection');
+  });
+
+  ipcMain.handle('set-zoom', (event, direction: unknown) => {
+    if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
+    if (direction === 'in') {
+      return applyZoom(activeProviderId, stepZoom(settings.zoomByProvider[activeProviderId] ?? 1, 1));
+    }
+    if (direction === 'out') {
+      return applyZoom(activeProviderId, stepZoom(settings.zoomByProvider[activeProviderId] ?? 1, -1));
+    }
+    return applyZoom(activeProviderId, 1);
+  });
+
+  ipcMain.handle('print-page', (event) => {
+    if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
+    activeContents()?.print();
+  });
+
+  ipcMain.handle('show-download', (event, id: unknown) => {
+    if (!isTrustedRenderer(event.sender) || typeof id !== 'number') return;
+    const download = downloads.get(id);
+    if (download) shell.showItemInFolder(download.savePath);
+  });
+
+  ipcMain.handle('open-download', async (event, id: unknown) => {
+    if (!isTrustedRenderer(event.sender) || typeof id !== 'number') return;
+    const download = downloads.get(id);
+    if (download) await shell.openPath(download.savePath);
   });
 
   ipcMain.handle('set-theme', (event, theme: unknown) => {
@@ -430,6 +973,7 @@ function createWindow(): void {
     minWidth: 850,
     minHeight: 600,
     title: 'Nexus AI',
+    icon: path.join(__dirname, '../../build/icon.png'),
     backgroundColor: '#0b0e14',
     autoHideMenuBar: process.platform !== 'darwin',
     webPreferences: {
@@ -447,6 +991,16 @@ function createWindow(): void {
     mainWindow.contentView.addChildView(view);
     view.setVisible(providerId === activeProviderId && !settingsViewOpen);
   }
+  // Browser shortcuts while focus is in the shell (address bar, sidebar)
+  // rather than in the provider page.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const contents = activeContents();
+    if (!contents) return;
+    const action = shortcutAction(input);
+    if (!action || action === 'stop' || action === 'address' || action === 'find') return;
+    event.preventDefault();
+    runShortcut(action, contents, activeProviderId, false);
+  });
   void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   mainWindow.on('resize', () => {
     if (activeProviderId) emitProviderState(activeProviderId);
@@ -457,6 +1011,11 @@ function createWindow(): void {
 }
 
 if (process.platform === 'win32') app.setAppUserModelId('com.nexusai.app');
+
+// Belt and braces with the per-view autoplayPolicy: Chromium's global
+// autoplay policy must also let voice-call audio start without a fresh
+// user gesture. Must be appended before the app is ready.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -470,6 +1029,30 @@ if (!gotSingleInstanceLock) {
   });
 }
 
+// Never silently bypass a bad certificate: refuse the load and tell the
+// user in the error banner instead of showing a blank page.
+app.on('certificate-error', (event, webContents, url, error, _certificate, callback) => {
+  event.preventDefault();
+  callback(false);
+  const providerId = [...providerViews.entries()].find(
+    ([, view]) => view.webContents === webContents
+  )?.[0];
+  const message = `The site's security certificate could not be verified (${error}) for ${url}. Nexus AI did not load it.`;
+  if (providerId) emitProviderState(providerId, message);
+  else sendToRenderer('browser-toast', message);
+});
+
+// HTTP basic-auth prompts have no native Electron dialog; surface that
+// plainly instead of hanging on a blank page.
+app.on('login', (event, _webContents, _request, authInfo, callback) => {
+  event.preventDefault();
+  callback();
+  sendToRenderer(
+    'browser-toast',
+    `${authInfo.host} asked for a username and password, which Nexus AI cannot enter yet. Open it in your browser to sign in.`
+  );
+});
+
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
   if (process.platform === 'darwin') {
@@ -482,6 +1065,15 @@ app.whenReady().then(() => {
   } else {
     Menu.setApplicationMenu(null);
   }
+  // The app's own renderer is local UI and needs no web permissions;
+  // provider websites run in their own sessions (see
+  // configureProviderSession). Deny everything here rather than
+  // inheriting Electron's grant-everything default.
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
+    callback(false)
+  );
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setDevicePermissionHandler(() => false);
   settings = loadSettings();
   activeProviderId = settings.providers.some((provider) => provider.id === settings.activeProviderId)
     ? settings.activeProviderId

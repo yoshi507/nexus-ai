@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.2.0
+
+- **Voice chat sound fix.** Provider websites now get an explicit
+  permission policy for their sessions: microphone/camera (`media`),
+  audio output selection (`speaker-selection`), notifications,
+  fullscreen, clipboard write and embedded sign-in storage access are
+  granted to HTTPS provider pages on both of Electron's permission
+  paths (request and check), while geolocation, screen capture,
+  clipboard reading and HID/serial/USB/Bluetooth device access are
+  denied instead of inheriting Electron's grant-everything default.
+  Provider views also play audio without waiting for a fresh user
+  gesture (`autoplayPolicy`), are never audio-muted or
+  background-throttled, and on macOS the app asks for microphone/camera
+  access properly and ships the required usage descriptions. The Linux
+  `.deb` now depends on the PulseAudio/ALSA libraries Chromium needs
+  for sound. Previously a voice call could connect with no audible
+  reply. Screen sharing asks you to pick a screen/window in a native
+  dialog.
+- **Liquid glass.** The sidebar, toolbar, dialogs, address/find/
+  download bars get a translucent frosted-glass finish with specular
+  edges over an aurora backdrop (Settings → *Liquid glass*, on by
+  default). Blur is shell-only, never over the provider page, and
+  Solid mode / `prefers-reduced-transparency` turn it off for older
+  hardware. The choice persists.
+- **Proper browser behaviour.** Address bar with search (Ctrl/Cmd+L),
+  back/forward/reload/stop, OAuth/sign-in popups in the same session,
+  downloads with a save dialog, progress bar, completion notification
+  and open/show-in-folder, file uploads, find in page (Ctrl/Cmd+F),
+  zoom in/out/reset remembered per website (Ctrl/Cmd +/−/0), right-click
+  context menus (links, images, copy/paste, search), fullscreen
+  (F11 and site fullscreen), print (Ctrl/Cmd+P), save page
+  (Ctrl/Cmd+S), spellcheck, provider switching with Ctrl/Cmd+Tab and
+  Ctrl/Cmd+1–9, mailto:/tel: links handed to the OS, and plain-English
+  error banners for failed loads, crashes and bad certificates
+  (certificates are never silently bypassed). Still not a full
+  browser: no extensions, sync, built-in password manager, bookmarks/
+  history pages, or HTTP basic-auth dialog (you are told to open those
+  sites in your browser instead).
+- **Proper icon.** New connected-nodes Nexus icon replaces the "N"
+  in-app and the Electron logo in the start menu/taskbar/Dock:
+  multi-size Linux icon set with a matching `.desktop` entry
+  (`nexus-ai`), Windows `.ico` and macOS `.icns` generated from the
+  1024px master, and the window icon set on every platform.
+
 ## 1.1.0
 
 - **Provider hibernation.** Hidden websites now close after a configurable

@@ -1,8 +1,10 @@
 type Provider = { id: string; name: string; url: string };
 type Theme = 'dark' | 'light' | 'system';
+type Glass = 'liquid' | 'solid';
 type AppState = {
   providers: Provider[];
   theme: Theme;
+  glass: Glass;
   activeProviderId: string;
   hibernateAfterMinutes: number;
   hibernatedProviderIds: string[];
@@ -14,7 +16,17 @@ type ProviderState = {
   canGoBack: boolean;
   canGoForward: boolean;
   url: string;
+  title: string;
+  zoom: number;
   error?: string;
+};
+type DownloadState = {
+  id: number;
+  filename: string;
+  receivedBytes: number;
+  totalBytes: number;
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
+  savePath: string;
 };
 
 interface Window {
@@ -26,15 +38,30 @@ interface Window {
     removeProvider: (providerId: string) => Promise<Provider[]>;
     openExternal: () => Promise<void>;
     refreshProvider: () => Promise<void>;
+    stopLoading: () => Promise<void>;
+    navigateTo: (input: string) => Promise<void>;
+    findInPage: (text: string, forward: boolean, findNext: boolean) => Promise<void>;
+    stopFind: () => Promise<void>;
+    setZoom: (direction: 'in' | 'out' | 'reset') => Promise<number>;
+    printPage: () => Promise<void>;
+    showDownload: (id: number) => Promise<void>;
+    openDownload: (id: number) => Promise<void>;
     navigateProvider: (direction: 'back' | 'forward') => Promise<void>;
     setViewBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
     setTheme: (theme: Theme) => Promise<void>;
+    setGlass: (glass: Glass) => Promise<void>;
     setHibernateAfter: (minutes: number) => Promise<void>;
     hibernateProvider: (providerId: string) => Promise<boolean>;
     setSettingsOpen: (isOpen: boolean) => Promise<void>;
     clearProviderSession: (providerId: string) => Promise<void>;
     onAppState: (callback: (state: AppState) => void) => () => void;
     onProviderState: (callback: (state: ProviderState) => void) => () => void;
+    onDownloadState: (callback: (downloads: DownloadState[]) => void) => () => void;
+    onBrowserCommand: (callback: (command: string) => void) => () => void;
+    onBrowserToast: (callback: (message: string) => void) => () => void;
+    onFindResult: (
+      callback: (result: { activeMatchOrdinal: number; matches: number }) => void
+    ) => () => void;
   }
 }
 
@@ -70,6 +97,76 @@ function showToast(message: string, isError = false): void {
 function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = theme;
   byId<HTMLSelectElement>('theme-select').value = theme;
+}
+
+function applyGlass(glass: Glass): void {
+  document.documentElement.dataset.glass = glass;
+  byId<HTMLSelectElement>('glass-select').value = glass;
+}
+
+let isLoading = false;
+
+function openFind(): void {
+  byId('find-bar').classList.add('visible');
+  const input = byId<HTMLInputElement>('find-input');
+  input.focus();
+  input.select();
+  updateViewBounds();
+}
+
+function closeFind(): void {
+  byId('find-bar').classList.remove('visible');
+  byId('find-count').textContent = '';
+  void window.nexus.stopFind();
+  updateViewBounds();
+}
+
+function runFind(forward: boolean, findNext: boolean): void {
+  const text = byId<HTMLInputElement>('find-input').value;
+  void window.nexus.findInPage(text, forward, findNext);
+}
+
+function drawDownloads(downloads: DownloadState[]): void {
+  const bar = byId('download-bar');
+  bar.replaceChildren();
+  bar.classList.toggle('visible', downloads.length > 0);
+  for (const download of downloads) {
+    const item = document.createElement('span');
+    item.className = 'download-item';
+    const percent =
+      download.totalBytes > 0
+        ? Math.min(100, Math.round((download.receivedBytes / download.totalBytes) * 100))
+        : 0;
+    const label = document.createElement('span');
+    label.textContent =
+      download.state === 'completed'
+        ? `⬇ ${download.filename} — done`
+        : download.state === 'progressing'
+          ? `⬇ ${download.filename} — ${percent}%`
+          : `⬇ ${download.filename} — ${download.state}`;
+    item.append(label);
+    if (download.state === 'progressing') {
+      const track = document.createElement('span');
+      track.className = 'download-progress';
+      const fill = document.createElement('i');
+      fill.style.width = `${percent}%`;
+      track.append(fill);
+      item.append(track);
+    }
+    if (download.state === 'completed') {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = 'Open';
+      open.addEventListener('click', () => void window.nexus.openDownload(download.id));
+      const folder = document.createElement('button');
+      folder.type = 'button';
+      folder.textContent = 'Show in folder';
+      folder.addEventListener('click', () => void window.nexus.showDownload(download.id));
+      item.append(open, folder);
+    }
+    bar.append(item);
+  }
+  updateViewBounds();
 }
 
 function drawProviders(): void {
@@ -243,12 +340,21 @@ function updateViewBounds(): void {
 
 function showProviderState(state: ProviderState): void {
   if (state.providerId !== currentProviderId) return;
+  isLoading = state.loading;
   byId('loading-indicator').classList.toggle('visible', state.loading);
   byId('back-button').toggleAttribute('disabled', !state.canGoBack);
   byId('forward-button').toggleAttribute('disabled', !state.canGoForward);
+  byId('refresh-button').title = state.loading ? 'Stop loading' : 'Refresh website';
+  byId('zoom-reset-button').textContent = `${Math.round((state.zoom || 1) * 100)}%`;
   if (state.url) {
+    const address = byId<HTMLInputElement>('address-input');
+    if (document.activeElement !== address) address.value = state.url;
     try {
-      byId('site-address').textContent = new URL(state.url).hostname;
+      const parsed = new URL(state.url);
+      byId('site-address').textContent = parsed.hostname;
+      byId('address-lock').textContent = parsed.protocol === 'https:' ? '🔒' : '⚠';
+      byId('address-lock').title =
+        parsed.protocol === 'https:' ? 'Secure connection' : 'Not secure (HTTP)';
     } catch {
       byId('site-address').textContent = '';
     }
@@ -332,7 +438,37 @@ byId<HTMLSelectElement>('hibernate-select').addEventListener('change', async (ev
 });
 byId('back-button').addEventListener('click', () => void window.nexus.navigateProvider('back'));
 byId('forward-button').addEventListener('click', () => void window.nexus.navigateProvider('forward'));
-byId('refresh-button').addEventListener('click', () => void window.nexus.refreshProvider());
+byId('refresh-button').addEventListener('click', () => {
+  void (isLoading ? window.nexus.stopLoading() : window.nexus.refreshProvider());
+});
+byId<HTMLFormElement>('address-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = byId<HTMLInputElement>('address-input');
+  void window.nexus.navigateTo(input.value).catch((error: unknown) =>
+    showToast(error instanceof Error ? error.message : 'Could not open that address.', true));
+  input.blur();
+});
+byId('zoom-in-button').addEventListener('click', () => void window.nexus.setZoom('in'));
+byId('zoom-out-button').addEventListener('click', () => void window.nexus.setZoom('out'));
+byId('zoom-reset-button').addEventListener('click', () => void window.nexus.setZoom('reset'));
+byId('find-button').addEventListener('click', openFind);
+byId('find-close').addEventListener('click', closeFind);
+byId('find-next').addEventListener('click', () => runFind(true, true));
+byId('find-previous').addEventListener('click', () => runFind(false, true));
+byId<HTMLInputElement>('find-input').addEventListener('input', () => runFind(true, false));
+byId<HTMLInputElement>('find-input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') runFind(!event.shiftKey, true);
+  if (event.key === 'Escape') closeFind();
+});
+byId<HTMLSelectElement>('glass-select').addEventListener('change', async (event) => {
+  const glass = (event.currentTarget as HTMLSelectElement).value as Glass;
+  try {
+    await window.nexus.setGlass(glass);
+    applyGlass(glass);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : 'Could not save the appearance setting.', true);
+  }
+});
 byId('external-button').addEventListener('click', () => {
   void window.nexus.openExternal().catch((error: unknown) =>
     showToast(error instanceof Error ? error.message : 'Could not open the external browser.', true));
@@ -349,6 +485,22 @@ byId('empty-add-provider').addEventListener('click', () => {
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && byId('settings-modal').classList.contains('visible')) {
     setSettingsOpen(false);
+    return;
+  }
+  const mod = event.ctrlKey || event.metaKey;
+  if (!mod) return;
+  const key = event.key.toLowerCase();
+  if (key === 'f') {
+    event.preventDefault();
+    openFind();
+  } else if (key === 'l') {
+    event.preventDefault();
+    const address = byId<HTMLInputElement>('address-input');
+    address.focus();
+    address.select();
+  } else if (key === 'p') {
+    event.preventDefault();
+    void window.nexus.printPage();
   }
 });
 
@@ -365,10 +517,26 @@ window.nexus.onAppState((state) => {
     currentProviderId = state.activeProviderId;
   }
   applyTheme(state.theme);
+  applyGlass(state.glass ?? 'liquid');
   drawProviders();
   updateViewBounds();
 });
 window.nexus.onProviderState(showProviderState);
+window.nexus.onDownloadState(drawDownloads);
+window.nexus.onBrowserToast((message) => showToast(message));
+window.nexus.onBrowserCommand((command) => {
+  if (command === 'find') openFind();
+  if (command === 'close-find') closeFind();
+  if (command === 'address') {
+    const address = byId<HTMLInputElement>('address-input');
+    address.focus();
+    address.select();
+  }
+});
+window.nexus.onFindResult((result) => {
+  byId('find-count').textContent =
+    result.matches > 0 ? `${result.activeMatchOrdinal} of ${result.matches}` : 'No results';
+});
 window.addEventListener('resize', updateViewBounds);
 new ResizeObserver(updateViewBounds).observe(byId('web-content'));
 
@@ -377,6 +545,7 @@ void window.nexus.getAppState().then(async (state) => {
   applyAppState(state);
   currentProviderId = state.activeProviderId;
   applyTheme(state.theme);
+  applyGlass(state.glass ?? 'liquid');
   drawProviders();
   if (currentProviderId) await activateProvider(currentProviderId);
 }).catch((error: unknown) => {

@@ -1,6 +1,6 @@
 {
   "name": "nexus-ai",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A desktop AI website hub for accessing multiple AI providers (Linux, Windows and macOS)",
   "main": "dist/main/main.js",
   "scripts": {
@@ -41,7 +41,8 @@
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "compression": "maximum",
     "electronLanguages": [
@@ -68,7 +69,12 @@
       ],
       "identity": null,
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Nexus AI lets the AI websites you open use your microphone for voice chat when you start it on the site.",
+        "NSCameraUsageDescription": "Nexus AI lets the AI websites you open use your camera for video chat when you start it on the site."
+      },
+      "icon": "build/icon.png"
     },
     "win": {
       "target": [
@@ -84,7 +90,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,
@@ -111,6 +118,32 @@
             "x64"
           ]
         }
+      ],
+      "icon": "build/icons",
+      "executableName": "nexus-ai",
+      "desktop": {
+        "entry": {
+          "Icon": "nexus-ai",
+          "StartupWMClass": "nexus-ai",
+          "Name": "Nexus AI",
+          "Comment": "Your AI websites in one desktop app",
+          "Categories": "Utility;Network;"
+        }
+      }
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libpulse0",
+        "libasound2t64 | libasound2"
       ]
     },
     "portable": {
