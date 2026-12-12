@@ -9,9 +9,9 @@
     "compile": "tsc && node scripts/copy-renderer.js",
     "icon": "node scripts/generate-icon.js",
     "build": "npm run build:linux",
-    "build:linux": "npm run compile && npm run icon && electron-builder --linux AppImage deb",
-    "build:win": "npm run compile && npm run icon && electron-builder --win nsis portable",
-    "build:mac": "npm run compile && npm run icon && electron-builder --mac dmg zip",
+    "build:linux": "npm run compile && npm run icon && electron-builder --linux --publish never",
+    "build:win": "npm run compile && npm run icon && electron-builder --win --publish never",
+    "build:mac": "npm run compile && npm run icon && electron-builder --mac --publish never",
     "test": "npm run compile && node --test"
   },
   "keywords": [
