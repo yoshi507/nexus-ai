@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            command: npm run build:linux
+          - name: Windows
+            os: windows-latest
+            command: npm run build:win
+          - name: macOS
+            os: macos-latest
+            command: npm run build:mac
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Package
+        run: ${{ matrix.command }} -- --publish never
+      - name: List packages
+        shell: bash
+        run: ls -lh release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-${{ matrix.name }}
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          tag="v${version}"
+          ls -lh assets/
+          cat > release-notes.md <<EOF
+          ## Nexus AI ${version}
+
+          ### New
+          - **Provider hibernation** — hidden websites close after a configurable idle time (default 10 minutes, Settings → Hibernate hidden websites) to free memory. Sign-ins stay saved and the site reloads when you open it again. Hibernated websites show a ☾ in the sidebar, and Settings can hibernate a website immediately.
+          - **Windows and macOS builds** — Nexus AI is no longer Linux-only.
+          - Linux now ships a \`.deb\` alongside the AppImage.
+
+          ### Downloads
+          - **Linux:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
+          - **Windows:** \`Nexus-AI-${version}-windows-x64-setup.exe\` (installer) or \`Nexus-AI-${version}-windows-x64-portable.exe\`
+          - **macOS:** \`Nexus-AI-${version}-mac-arm64.dmg\` (Apple Silicon) or \`Nexus-AI-${version}-mac-x64.dmg\` (Intel); \`.zip\` versions also provided.
+
+          ### Unsigned-build warnings
+          These builds are not code-signed. Windows SmartScreen may warn — choose **More info → Run anyway**. On macOS, right-click the app and choose **Open** the first time (or allow it under System Settings → Privacy & Security).
+          EOF
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" assets/* --clobber
+            gh release edit "$tag" --title "Nexus AI ${version}" --notes-file release-notes.md
+          else
+            gh release create "$tag" assets/* \
+              --target "$GITHUB_SHA" \
+              --title "Nexus AI ${version}" \
+              --notes-file release-notes.md
+          fi
+          gh release view "$tag" --json url,assets \
+            --jq '.url, (.assets[] | "\(.name) \(.size) bytes")'
