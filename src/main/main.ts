@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  Menu,
   shell,
   session,
   WebContentsView,
@@ -11,11 +12,18 @@ import {
 import * as fs from 'fs';
 import * as path from 'path';
 import { defaultProviders, isValidUrl, normalizeProvider, type Provider } from './providers';
+import {
+  defaultHibernateMinutes,
+  msUntilHibernate,
+  normalizeHibernateMinutes,
+  type HibernateMinutes
+} from './hibernation';
 
 type AppSettings = {
   providers: Provider[];
   theme: 'dark' | 'light' | 'system';
   activeProviderId: string;
+  hibernateAfterMinutes: HibernateMinutes;
 };
 
 type ProviderState = {
@@ -42,7 +50,8 @@ function loadSettings(): AppSettings {
         return {
           providers,
           theme: saved.theme === 'light' || saved.theme === 'system' ? saved.theme : 'dark',
-          activeProviderId: typeof saved.activeProviderId === 'string' ? saved.activeProviderId : ''
+          activeProviderId: typeof saved.activeProviderId === 'string' ? saved.activeProviderId : '',
+          hibernateAfterMinutes: normalizeHibernateMinutes(saved.hibernateAfterMinutes)
         };
       }
     }
@@ -51,7 +60,12 @@ function loadSettings(): AppSettings {
       console.error('Unable to read Nexus AI settings; starting with defaults.', error);
     }
   }
-  return { providers: [...defaultProviders], theme: 'dark', activeProviderId: 'chatgpt' };
+  return {
+    providers: [...defaultProviders],
+    theme: 'dark',
+    activeProviderId: 'chatgpt',
+    hibernateAfterMinutes: defaultHibernateMinutes
+  };
 }
 
 let settings: AppSettings;
@@ -60,6 +74,11 @@ let activeProviderId = '';
 let settingsViewOpen = false;
 const providerViews = new Map<string, WebContentsView>();
 const providerSessions = new Map<string, Session>();
+/** Providers whose view was destroyed to save memory; session data is kept. */
+const hibernatedProviderIds = new Set<string>();
+const hibernateTimers = new Map<string, NodeJS.Timeout>();
+const providerLastUsedAt = new Map<string, number>();
+const providerLastUrl = new Map<string, string>();
 
 function saveSettings(): void {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
@@ -71,14 +90,27 @@ function isTrustedRenderer(sender: Electron.WebContents): boolean {
 }
 
 function emitProviderState(providerId: string, error?: string): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   const view = providerViews.get(providerId);
-  if (!view || !mainWindow || mainWindow.isDestroyed()) return;
+  if (!view) {
+    const provider = settings.providers.find((item) => item.id === providerId);
+    const state: ProviderState = {
+      providerId,
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      url: providerLastUrl.get(providerId) ?? provider?.url ?? '',
+      ...(error ? { error } : {})
+    };
+    mainWindow.webContents.send('provider-state', state);
+    return;
+  }
   const webContents = view.webContents;
   const state: ProviderState = {
     providerId,
     loading: webContents.isLoading(),
-    canGoBack: webContents.canGoBack(),
-    canGoForward: webContents.canGoForward(),
+    canGoBack: webContents.navigationHistory.canGoBack(),
+    canGoForward: webContents.navigationHistory.canGoForward(),
     url: webContents.getURL(),
     ...(error ? { error } : {})
   };
@@ -93,9 +125,64 @@ function providerSession(providerId: string): Session {
   return providerSession;
 }
 
+function clearHibernateTimer(providerId: string): void {
+  const timer = hibernateTimers.get(providerId);
+  if (timer) clearTimeout(timer);
+  hibernateTimers.delete(providerId);
+}
+
+function scheduleHibernation(providerId: string): void {
+  clearHibernateTimer(providerId);
+  const delay = msUntilHibernate(
+    {
+      isActive: providerId === activeProviderId,
+      hasView: providerViews.has(providerId),
+      lastUsedAt: providerLastUsedAt.get(providerId) ?? Date.now()
+    },
+    settings.hibernateAfterMinutes,
+    Date.now()
+  );
+  if (delay === null) return;
+  const timer = setTimeout(() => hibernateProvider(providerId), delay);
+  timer.unref?.();
+  hibernateTimers.set(providerId, timer);
+}
+
+function scheduleAllHibernation(): void {
+  for (const provider of settings.providers) scheduleHibernation(provider.id);
+}
+
+/**
+ * Destroy a hidden provider's view to free its memory. The persistent
+ * session partition is deliberately left alone, so the sign-in survives
+ * and the site reloads (at its last page) when selected again.
+ * The active provider is never hibernated.
+ */
+function hibernateProvider(providerId: string): boolean {
+  if (providerId === activeProviderId) return false;
+  const view = providerViews.get(providerId);
+  if (!view) return false;
+  clearHibernateTimer(providerId);
+  const currentUrl = view.webContents.getURL();
+  if (isValidUrl(currentUrl)) providerLastUrl.set(providerId, currentUrl);
+  mainWindow?.contentView.removeChildView(view);
+  view.webContents.close();
+  providerViews.delete(providerId);
+  hibernatedProviderIds.add(providerId);
+  emitProviderState(providerId);
+  sendMainWindowState();
+  return true;
+}
+
 function ensureProviderView(provider: Provider): WebContentsView {
   const existing = providerViews.get(provider.id);
-  if (existing) return existing;
+  if (existing) {
+    if (mainWindow && !mainWindow.contentView.children.includes(existing)) {
+      mainWindow.contentView.addChildView(existing);
+    }
+    return existing;
+  }
+  hibernatedProviderIds.delete(provider.id);
 
   const view = new WebContentsView({
     webPreferences: {
@@ -129,39 +216,80 @@ function ensureProviderView(provider: Provider): WebContentsView {
   });
 
   providerViews.set(provider.id, view);
+  providerLastUsedAt.set(provider.id, Date.now());
   if (mainWindow) mainWindow.contentView.addChildView(view);
-  void contents.loadURL(provider.url).catch((error: unknown) => {
+  const startUrl = providerLastUrl.get(provider.id);
+  void contents.loadURL(isValidUrl(startUrl) ? startUrl : provider.url).catch((error: unknown) => {
     emitProviderState(provider.id, error instanceof Error ? error.message : 'The website could not be loaded.');
   });
   return view;
 }
 
-function sendMainWindowState(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('app-state', {
+function appState(): {
+  providers: Provider[];
+  theme: AppSettings['theme'];
+  activeProviderId: string;
+  hibernateAfterMinutes: HibernateMinutes;
+  hibernatedProviderIds: string[];
+  loadedProviderIds: string[];
+} {
+  return {
     providers: settings.providers,
     theme: settings.theme,
-    activeProviderId
-  });
+    activeProviderId,
+    hibernateAfterMinutes: settings.hibernateAfterMinutes,
+    hibernatedProviderIds: [...hibernatedProviderIds],
+    loadedProviderIds: [...providerViews.keys()]
+  };
+}
+
+function sendMainWindowState(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('app-state', appState());
 }
 
 function registerIpcHandlers(): void {
   ipcMain.handle('get-app-state', (event) => {
     if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
-    return { providers: settings.providers, theme: settings.theme, activeProviderId };
+    return appState();
   });
 
   ipcMain.handle('switch-provider', (event, providerId: unknown) => {
     if (!isTrustedRenderer(event.sender) || typeof providerId !== 'string') throw new Error('Invalid provider.');
     const provider = settings.providers.find((item) => item.id === providerId);
     if (!provider) throw new Error('Provider not found.');
-    if (activeProviderId) providerViews.get(activeProviderId)?.setVisible(false);
+    const previousProviderId = activeProviderId;
+    if (previousProviderId && previousProviderId !== providerId) {
+      providerViews.get(previousProviderId)?.setVisible(false);
+      providerLastUsedAt.set(previousProviderId, Date.now());
+    }
     activeProviderId = providerId;
+    clearHibernateTimer(providerId);
+    providerLastUsedAt.set(providerId, Date.now());
     const view = ensureProviderView(provider);
     view.setVisible(!settingsViewOpen);
+    if (previousProviderId && previousProviderId !== providerId) {
+      scheduleHibernation(previousProviderId);
+    }
     saveSettings();
     emitProviderState(providerId);
     sendMainWindowState();
+  });
+
+  ipcMain.handle('set-hibernate-after', (event, minutes: unknown) => {
+    if (!isTrustedRenderer(event.sender)) throw new Error('Unauthorized request.');
+    settings.hibernateAfterMinutes = normalizeHibernateMinutes(minutes);
+    saveSettings();
+    scheduleAllHibernation();
+    sendMainWindowState();
+  });
+
+  ipcMain.handle('hibernate-provider', (event, providerId: unknown) => {
+    if (!isTrustedRenderer(event.sender) || typeof providerId !== 'string') {
+      throw new Error('Invalid provider.');
+    }
+    if (providerId === activeProviderId) throw new Error('The website you are viewing cannot hibernate.');
+    return hibernateProvider(providerId);
   });
 
   ipcMain.handle('add-provider', (event, input: unknown) => {
@@ -185,6 +313,7 @@ function registerIpcHandlers(): void {
     const updated = normalizeProvider(input, candidate.id);
     settings.providers[index] = updated;
     const view = providerViews.get(updated.id);
+    if (!view) providerLastUrl.set(updated.id, updated.url);
     if (view && view.webContents.getURL() !== updated.url) {
       void view.webContents.loadURL(updated.url).catch((error: unknown) => {
         emitProviderState(updated.id, error instanceof Error ? error.message : 'The website could not be loaded.');
@@ -203,6 +332,10 @@ function registerIpcHandlers(): void {
     await storedSession.clearStorageData();
     await storedSession.clearCache();
     providerSessions.delete(providerId);
+    clearHibernateTimer(providerId);
+    hibernatedProviderIds.delete(providerId);
+    providerLastUsedAt.delete(providerId);
+    providerLastUrl.delete(providerId);
     const view = providerViews.get(providerId);
     if (view) {
       mainWindow?.contentView.removeChildView(view);
@@ -236,8 +369,8 @@ function registerIpcHandlers(): void {
       throw new Error('Invalid navigation request.');
     }
     const contents = providerViews.get(activeProviderId)?.webContents;
-    if (direction === 'back' && contents?.canGoBack()) contents.goBack();
-    if (direction === 'forward' && contents?.canGoForward()) contents.goForward();
+    if (direction === 'back' && contents?.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+    if (direction === 'forward' && contents?.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
   });
 
   ipcMain.handle('set-view-bounds', (event, bounds: Partial<Rectangle>) => {
@@ -281,7 +414,12 @@ function registerIpcHandlers(): void {
     await storedSession.clearStorageData();
     await storedSession.clearCache();
     const view = providerViews.get(providerId);
-    if (view) await view.webContents.reload();
+    if (view) {
+      await view.webContents.reload();
+    } else {
+      const provider = settings.providers.find((item) => item.id === providerId);
+      if (provider) providerLastUrl.set(providerId, provider.url);
+    }
   });
 }
 
@@ -291,8 +429,9 @@ function createWindow(): void {
     height: 900,
     minWidth: 850,
     minHeight: 600,
+    title: 'Nexus AI',
     backgroundColor: '#0b0e14',
-    autoHideMenuBar: true,
+    autoHideMenuBar: process.platform !== 'darwin',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -303,7 +442,12 @@ function createWindow(): void {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  // Re-attach surviving provider views (e.g. macOS reopen after close).
+  for (const [providerId, view] of providerViews) {
+    mainWindow.contentView.addChildView(view);
+    view.setVisible(providerId === activeProviderId && !settingsViewOpen);
+  }
+  void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   mainWindow.on('resize', () => {
     if (activeProviderId) emitProviderState(activeProviderId);
   });
@@ -312,7 +456,32 @@ function createWindow(): void {
   });
 }
 
+if (process.platform === 'win32') app.setAppUserModelId('com.nexusai.app');
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' }
+    ]));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
   settings = loadSettings();
   activeProviderId = settings.providers.some((provider) => provider.id === settings.activeProviderId)
     ? settings.activeProviderId

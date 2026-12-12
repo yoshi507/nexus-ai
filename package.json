@@ -1,13 +1,17 @@
 {
   "name": "nexus-ai",
-  "version": "1.0.2",
-  "description": "A desktop AI website hub for accessing multiple AI providers",
+  "version": "1.1.0",
+  "description": "A desktop AI website hub for accessing multiple AI providers (Linux, Windows and macOS)",
   "main": "dist/main/main.js",
   "scripts": {
     "start": "npm run compile && electron .",
     "dev": "npm start",
     "compile": "tsc && node scripts/copy-renderer.js",
-    "build": "npm run compile && electron-builder --linux AppImage",
+    "icon": "node scripts/generate-icon.js",
+    "build": "npm run build:linux",
+    "build:linux": "npm run compile && npm run icon && electron-builder --linux AppImage deb",
+    "build:win": "npm run compile && npm run icon && electron-builder --win nsis portable",
+    "build:mac": "npm run compile && npm run icon && electron-builder --mac dmg zip",
     "test": "npm run compile && node --test"
   },
   "keywords": [
@@ -30,22 +34,87 @@
   "build": {
     "appId": "com.nexusai.app",
     "productName": "Nexus AI",
+    "artifactName": "Nexus-AI-${version}-${os}-${arch}.${ext}",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
       "package.json"
     ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-GB",
+      "en-US"
+    ],
     "mac": {
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Nexus-AI-${version}-windows-${arch}-setup.${ext}"
     },
     "linux": {
       "category": "Utility",
       "syncDesktopName": true,
+      "maintainer": "yoshi507 <yoshi507@users.noreply.github.com>",
       "target": [
-        "AppImage"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
+    },
+    "portable": {
+      "artifactName": "Nexus-AI-${version}-windows-${arch}-portable.${ext}"
     }
   }
 }

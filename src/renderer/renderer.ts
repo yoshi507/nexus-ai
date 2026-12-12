@@ -1,6 +1,13 @@
 type Provider = { id: string; name: string; url: string };
 type Theme = 'dark' | 'light' | 'system';
-type AppState = { providers: Provider[]; theme: Theme; activeProviderId: string };
+type AppState = {
+  providers: Provider[];
+  theme: Theme;
+  activeProviderId: string;
+  hibernateAfterMinutes: number;
+  hibernatedProviderIds: string[];
+  loadedProviderIds: string[];
+};
 type ProviderState = {
   providerId: string;
   loading: boolean;
@@ -22,6 +29,8 @@ interface Window {
     navigateProvider: (direction: 'back' | 'forward') => Promise<void>;
     setViewBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
     setTheme: (theme: Theme) => Promise<void>;
+    setHibernateAfter: (minutes: number) => Promise<void>;
+    hibernateProvider: (providerId: string) => Promise<boolean>;
     setSettingsOpen: (isOpen: boolean) => Promise<void>;
     clearProviderSession: (providerId: string) => Promise<void>;
     onAppState: (callback: (state: AppState) => void) => () => void;
@@ -37,6 +46,8 @@ const byId = <T extends HTMLElement>(id: string): T => {
 
 let providers: Provider[] = [];
 let currentProviderId = '';
+let hibernatedProviderIds = new Set<string>();
+let loadedProviderIds = new Set<string>();
 let editingProviderId: string | null = null;
 
 const providerIcons: Record<string, string> = {
@@ -66,9 +77,10 @@ function drawProviders(): void {
   list.replaceChildren();
   for (const provider of providers) {
     const button = document.createElement('button');
-    button.className = `provider-item${provider.id === currentProviderId ? ' active' : ''}`;
+    const hibernated = hibernatedProviderIds.has(provider.id);
+    button.className = `provider-item${provider.id === currentProviderId ? ' active' : ''}${hibernated ? ' hibernated' : ''}`;
     button.type = 'button';
-    button.title = provider.url;
+    button.title = hibernated ? `${provider.url} (hibernated — reloads when opened)` : provider.url;
     button.setAttribute('aria-current', provider.id === currentProviderId ? 'page' : 'false');
 
     const icon = document.createElement('span');
@@ -78,6 +90,13 @@ function drawProviders(): void {
     name.className = 'provider-name';
     name.textContent = provider.name;
     button.append(icon, name);
+    if (hibernated) {
+      const moon = document.createElement('span');
+      moon.className = 'provider-hibernated';
+      moon.textContent = '☾';
+      moon.setAttribute('aria-label', 'hibernated');
+      button.append(moon);
+    }
     button.addEventListener('click', () => void activateProvider(provider.id));
     list.append(button);
   }
@@ -114,7 +133,16 @@ function drawManagedProviders(): void {
     name.textContent = provider.name;
     const url = document.createElement('span');
     url.textContent = provider.url;
-    details.append(name, url);
+    const status = document.createElement('span');
+    status.className = 'managed-provider-status';
+    status.textContent = provider.id === currentProviderId
+      ? 'Open now'
+      : hibernatedProviderIds.has(provider.id)
+        ? 'Hibernated — sign-in saved, reloads when opened'
+        : loadedProviderIds.has(provider.id)
+          ? 'Loaded in background'
+          : 'Not loaded yet';
+    details.append(name, url, status);
 
     const actions = document.createElement('div');
     actions.className = 'managed-actions';
@@ -132,6 +160,14 @@ function drawManagedProviders(): void {
     clear.setAttribute('aria-label', `Clear ${provider.name} session`);
     clear.textContent = 'Sign out';
     clear.addEventListener('click', () => void clearSession(provider));
+    const hibernate = document.createElement('button');
+    hibernate.className = 'icon-button';
+    hibernate.type = 'button';
+    hibernate.title = `Hibernate ${provider.name} now to free memory`;
+    hibernate.setAttribute('aria-label', `Hibernate ${provider.name} now`);
+    hibernate.textContent = 'Hibernate';
+    hibernate.disabled = provider.id === currentProviderId || !loadedProviderIds.has(provider.id);
+    hibernate.addEventListener('click', () => void hibernateProvider(provider));
     const remove = document.createElement('button');
     remove.className = 'icon-button danger-text';
     remove.type = 'button';
@@ -139,7 +175,7 @@ function drawManagedProviders(): void {
     remove.setAttribute('aria-label', `Remove ${provider.name}`);
     remove.textContent = 'Remove';
     remove.addEventListener('click', () => void removeProvider(provider));
-    actions.append(edit, clear, remove);
+    actions.append(edit, hibernate, clear, remove);
     row.append(details, actions);
     list.append(row);
   }
@@ -152,6 +188,15 @@ async function clearSession(provider: Provider): Promise<void> {
     showToast(`${provider.name} session cleared.`);
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Could not clear this website session.', true);
+  }
+}
+
+async function hibernateProvider(provider: Provider): Promise<void> {
+  try {
+    const done = await window.nexus.hibernateProvider(provider.id);
+    showToast(done ? `${provider.name} hibernated. Its sign-in is saved.` : `${provider.name} is not loaded.`);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : 'Could not hibernate this website.', true);
   }
 }
 
@@ -274,6 +319,17 @@ byId<HTMLSelectElement>('theme-select').addEventListener('change', async (event)
     showToast(error instanceof Error ? error.message : 'Could not save the theme.', true);
   }
 });
+byId<HTMLSelectElement>('hibernate-select').addEventListener('change', async (event) => {
+  const minutes = Number((event.currentTarget as HTMLSelectElement).value);
+  try {
+    await window.nexus.setHibernateAfter(minutes);
+    showToast(minutes === 0
+      ? 'Websites will stay loaded in the background.'
+      : `Hidden websites will hibernate after ${minutes} minute${minutes === 1 ? '' : 's'}.`);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : 'Could not save the hibernation setting.', true);
+  }
+});
 byId('back-button').addEventListener('click', () => void window.nexus.navigateProvider('back'));
 byId('forward-button').addEventListener('click', () => void window.nexus.navigateProvider('forward'));
 byId('refresh-button').addEventListener('click', () => void window.nexus.refreshProvider());
@@ -296,8 +352,15 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+function applyAppState(state: AppState): void {
+  hibernatedProviderIds = new Set(state.hibernatedProviderIds ?? []);
+  loadedProviderIds = new Set(state.loadedProviderIds ?? []);
+  byId<HTMLSelectElement>('hibernate-select').value = String(state.hibernateAfterMinutes ?? 10);
+}
+
 window.nexus.onAppState((state) => {
   providers = state.providers;
+  applyAppState(state);
   if (!providers.some((provider) => provider.id === currentProviderId)) {
     currentProviderId = state.activeProviderId;
   }
@@ -311,6 +374,7 @@ new ResizeObserver(updateViewBounds).observe(byId('web-content'));
 
 void window.nexus.getAppState().then(async (state) => {
   providers = state.providers;
+  applyAppState(state);
   currentProviderId = state.activeProviderId;
   applyTheme(state.theme);
   drawProviders();

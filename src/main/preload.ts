@@ -5,6 +5,9 @@ type AppState = {
   providers: Provider[];
   theme: 'dark' | 'light' | 'system';
   activeProviderId: string;
+  hibernateAfterMinutes: number;
+  hibernatedProviderIds: string[];
+  loadedProviderIds: string[];
 };
 type ProviderState = {
   providerId: string;
@@ -29,6 +32,10 @@ contextBridge.exposeInMainWorld('nexus', {
   setViewBounds: (bounds: { x: number; y: number; width: number; height: number }): Promise<void> =>
     ipcRenderer.invoke('set-view-bounds', bounds),
   setTheme: (theme: AppState['theme']): Promise<void> => ipcRenderer.invoke('set-theme', theme),
+  setHibernateAfter: (minutes: number): Promise<void> =>
+    ipcRenderer.invoke('set-hibernate-after', minutes),
+  hibernateProvider: (providerId: string): Promise<boolean> =>
+    ipcRenderer.invoke('hibernate-provider', providerId),
   setSettingsOpen: (isOpen: boolean): Promise<void> => ipcRenderer.invoke('set-settings-open', isOpen),
   clearProviderSession: (providerId: string): Promise<void> =>
     ipcRenderer.invoke('clear-provider-session', providerId),
