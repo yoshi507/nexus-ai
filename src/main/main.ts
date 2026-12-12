@@ -456,11 +456,11 @@ function runShortcut(action: ShortcutAction, contents: WebContents, providerId: 
   }
 }
 
-function buildContextMenu(
+async function buildContextMenu(
   contents: WebContents,
   providerId: string,
   params: Electron.ContextMenuParams
-): Menu {
+): Promise<Menu> {
   const items: MenuItemConstructorOptions[] = [];
   if (params.linkURL && isNavigableUrl(params.linkURL)) {
     items.push(
@@ -472,7 +472,7 @@ function buildContextMenu(
         label: 'Open link in browser',
         click: () => void shell.openExternal(params.linkURL)
       },
-      { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+      { label: 'Copy link address', click: () => void clipboard.writeText(params.linkURL) },
       { type: 'separator' }
     );
   }
@@ -492,7 +492,13 @@ function buildContextMenu(
   if (params.isEditable) {
     // Paste is only offered in editable fields, and only enabled when
     // the clipboard actually has something (text, image or files).
-    const hasClipboardContent = clipboard.availableFormats().length > 0;
+    const hasClipboardContent = (
+      await Promise.all(
+        ['text/plain', 'text/html', 'image/png', 'text/uri-list'].map((mimetype) =>
+          clipboard.has(mimetype).catch(() => false)
+        )
+      )
+    ).some(Boolean);
     items.push(
       { role: 'undo' },
       { role: 'redo' },
@@ -547,7 +553,7 @@ function buildContextMenu(
     },
     {
       label: 'Copy page address',
-      click: () => clipboard.writeText(contents.getURL())
+      click: () => void clipboard.writeText(contents.getURL())
     }
   );
   return Menu.buildFromTemplate(items);
@@ -617,9 +623,11 @@ function attachBrowserBehaviour(contents: WebContents, providerId: string, isPop
   });
 
   contents.on('context-menu', (_event, params) => {
-    buildContextMenu(contents, providerId, params).popup({
-      window: BrowserWindow.fromWebContents(contents) ?? mainWindow ?? undefined
-    });
+    void buildContextMenu(contents, providerId, params).then((menu) =>
+      menu.popup({
+        window: BrowserWindow.fromWebContents(contents) ?? mainWindow ?? undefined
+      })
+    );
   });
 
   contents.on('enter-html-full-screen', () => mainWindow?.setFullScreen(true));
