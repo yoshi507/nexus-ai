@@ -57,7 +57,7 @@ export function normalizeAddressInput(value: unknown): string | null {
     if (isNavigableUrl(candidate)) return new URL(candidate).toString();
   }
   if (/^localhost(:\d+)?([/?#]\S*)?$/.test(text)) {
-    return `http://${text}`;
+    return new URL(`http://${text}`).toString();
   }
   return searchUrl(text);
 }
