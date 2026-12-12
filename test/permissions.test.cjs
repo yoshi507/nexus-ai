@@ -18,7 +18,8 @@ test('voice-call permissions are allowed for HTTPS provider pages', () => {
   }
 });
 
-test('copy buttons and embedded sign-in storage access are allowed', () => {
+test('copy, paste and embedded sign-in storage access are allowed', () => {
+  assert.equal(isProviderPermissionAllowed('clipboard-read', 'https://muse.ai'), true);
   assert.equal(
     isProviderPermissionAllowed('clipboard-sanitized-write', 'https://claude.ai'),
     true
@@ -34,7 +35,6 @@ test('dangerous or unneeded permissions are denied', () => {
   for (const permission of [
     'geolocation',
     'display-capture',
-    'clipboard-read',
     'midi',
     'midiSysex',
     'pointerLock',

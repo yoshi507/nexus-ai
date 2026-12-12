@@ -490,13 +490,17 @@ function buildContextMenu(
     );
   }
   if (params.isEditable) {
+    // Paste is only offered in editable fields, and only enabled when
+    // the clipboard actually has something (text, image or files).
+    const hasClipboardContent = clipboard.availableFormats().length > 0;
     items.push(
       { role: 'undo' },
       { role: 'redo' },
       { type: 'separator' },
       { role: 'cut' },
       { role: 'copy' },
-      { role: 'paste' },
+      { role: 'paste', enabled: hasClipboardContent },
+      { role: 'pasteAndMatchStyle', enabled: hasClipboardContent },
       { role: 'selectAll' },
       { type: 'separator' }
     );

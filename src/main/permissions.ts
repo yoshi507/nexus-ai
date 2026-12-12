@@ -19,11 +19,17 @@
  * - `notifications` — reply / call notifications from the site
  * - `fullscreen` — fullscreen video/voice UI
  * - `clipboard-sanitized-write` — the sites' copy buttons
+ * - `clipboard-read` — paste buttons and paste-image/file flows that
+ *   use the async Clipboard API (`navigator.clipboard.read()`).
+ *   Ordinary Ctrl/Cmd+V paste does not need this permission, but
+ *   denying it breaks sites that read the clipboard themselves, so
+ *   HTTPS provider pages are granted it; treat pasted content the
+ *   same as in a normal browser and only paste into sites you trust
  * - `storage-access` / `top-level-storage-access` — embedded sign-in
  *   flows (e.g. "Sign in with Google") that need their cookies
  *
  * Everything else is denied, including geolocation, screen capture
- * (`display-capture`), clipboard *reading*, MIDI, HID/serial/USB device
+ * (`display-capture`), MIDI, HID/serial/USB device
  * access, pointer/keyboard lock and filesystem access. AI chat sites
  * do not need those, and Electron would otherwise grant them silently.
  */
@@ -34,6 +40,7 @@ export const allowedProviderPermissions: ReadonlySet<string> = new Set([
   'notifications',
   'fullscreen',
   'clipboard-sanitized-write',
+  'clipboard-read',
   'storage-access',
   'top-level-storage-access'
 ]);

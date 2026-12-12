@@ -8,7 +8,7 @@
   fullscreen, clipboard write and embedded sign-in storage access are
   granted to HTTPS provider pages on both of Electron's permission
   paths (request and check), while geolocation, screen capture,
-  clipboard reading and HID/serial/USB/Bluetooth device access are
+  HID/serial/USB/Bluetooth device access are
   denied instead of inheriting Electron's grant-everything default.
   Provider views also play audio without waiting for a fresh user
   gesture (`autoplayPolicy`), are never audio-muted or
