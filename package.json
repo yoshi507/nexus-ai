@@ -1,6 +1,6 @@
 {
   "name": "nexus-ai",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A desktop AI website hub for accessing multiple AI providers (Linux, Windows and macOS)",
   "main": "dist/main/main.js",
   "scripts": {
