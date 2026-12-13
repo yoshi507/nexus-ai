@@ -73,11 +73,8 @@ jobs:
           cat > release-notes.md <<EOF
           ## Nexus AI ${version}
 
-          ### New
-          - **Voice chat sound fix** — microphone/camera, audio playback and output-device permissions are granted explicitly to HTTPS provider pages on both of Electron's permission paths; provider views are never audio-muted or background-throttled; macOS ships microphone/camera usage descriptions; the Linux \`.deb\` depends on the PulseAudio/ALSA libraries Chromium needs for sound. Screen sharing asks you to pick a screen/window.
-          - **Liquid glass** — translucent frosted sidebar, toolbar and dialogs (Settings → Liquid glass), with a Solid mode for older computers.
-          - **Proper browser behaviour** — address bar with search, sign-in popups, downloads with progress, find in page, per-website zoom, context menus, fullscreen, print, save page and browser keyboard shortcuts.
-          - **Proper icon** — new connected-nodes Nexus icon in-app and in the Linux start menu, Windows taskbar/shortcuts and macOS Dock, replacing the "N" and the Electron logo.
+          ### Fixed
+          - **Sidebar scrolling** — with lots of websites added, the provider list now scrolls instead of growing past the bottom of the window, so **Add website** and **Settings** always stay visible. The active website scrolls into view when you switch.
 
           ### Downloads
           - **Linux:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
