@@ -197,6 +197,7 @@ function drawProviders(): void {
     button.addEventListener('click', () => void activateProvider(provider.id));
     list.append(button);
   }
+  list.querySelector('.provider-item.active')?.scrollIntoView({ block: 'nearest' });
   const selected = providers.find((provider) => provider.id === currentProviderId);
   byId('current-provider-name').textContent = selected?.name ?? 'Choose a website';
   byId('empty-state').classList.toggle('visible', providers.length === 0);
