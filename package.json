@@ -29,7 +29,7 @@
     "@types/node": "22.20.8",
     "electron": "45.7.0",
     "electron-builder": "26.18.1",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   },
   "build": {
     "appId": "com.nexusai.app",
