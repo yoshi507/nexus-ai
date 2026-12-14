@@ -73,8 +73,8 @@ jobs:
           cat > release-notes.md <<EOF
           ## Nexus AI ${version}
 
-          ### Fixed
-          - **Sidebar scrolling** — with lots of websites added, the provider list now scrolls instead of growing past the bottom of the window, so **Add website** and **Settings** always stay visible. The active website scrolls into view when you switch.
+          ### Changed
+          - **Dependency update** — Electron 45.7.0, electron-builder 26.18.1, TypeScript 6.0.3. No user-facing changes.
 
           ### Downloads
           - **Linux:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
