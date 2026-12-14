@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+
+- **Dependency update.** Electron 45.3.2 → 45.7.0, electron-builder
+  26.18.1, TypeScript 5.6.3 → 6.0.3 and @types/node 22.20.8. No
+  user-facing changes; the app stays on Electron.
+
 ## 1.2.0
 
 - **Voice chat sound fix.** Provider websites now get an explicit
