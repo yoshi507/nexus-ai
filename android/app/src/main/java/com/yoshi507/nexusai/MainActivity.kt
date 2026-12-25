@@ -1141,7 +1141,7 @@ class MainActivity : ComponentActivity() {
                         webViews[selectedId]?.reload()
                     }
                     Text(
-                        "Each website can override this from its ⋮ menu in the sidebar.",
+                        "Each website can override this from its options menu in the sidebar.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -1219,7 +1219,7 @@ class MainActivity : ComponentActivity() {
                                 "Honest limit: some providers (Google in particular) " +
                                 "sometimes block sign-in inside embedded web views. " +
                                 "If a sign-in will not complete here, use “Open in " +
-                                "browser” from the ⋮ menu for that site — everything " +
+                                "browser” from the options menu for that site — everything " +
                                 "else still works in the app.",
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

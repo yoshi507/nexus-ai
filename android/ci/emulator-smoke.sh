@@ -75,6 +75,13 @@ echo "== settings =="
 tap_by "Settings"
 shot 03-settings.png
 assert_ui_contains "Appearance"
+assert_ui_contains "Accent colour"
+# Privacy section is below the fold: scroll to it.
+adb shell input swipe 540 1800 540 600 400
+sleep 1
+adb shell input swipe 540 1800 540 600 400
+sleep 1
+shot 03b-settings-privacy.png
 assert_ui_contains "Clear cookies"
 adb shell input keyevent 4
 sleep 2
