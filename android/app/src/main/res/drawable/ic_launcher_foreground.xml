@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connected-nodes hub, same design as the desktop icon, kept inside the
+     adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- connections -->
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.88" android:strokeWidth="3.4"
+        android:strokeLineCap="round" android:pathData="M37,40 L54,54" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.88" android:strokeWidth="3.4"
+        android:strokeLineCap="round" android:pathData="M71,38 L54,54" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.88" android:strokeWidth="3.4"
+        android:strokeLineCap="round" android:pathData="M72,68 L54,54" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.88" android:strokeWidth="3.4"
+        android:strokeLineCap="round" android:pathData="M36,69 L54,54" />
+    <!-- orbit ring -->
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.35" android:strokeWidth="1.6"
+        android:pathData="M54,41 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0" />
+    <!-- nodes -->
+    <path android:fillColor="#CFE6FF" android:pathData="M37,40 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+    <path android:fillColor="#FFD7F2" android:pathData="M71,38 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path android:fillColor="#C9FFF1" android:pathData="M72,68 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <path android:fillColor="#FFE9BD" android:pathData="M36,69 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+    <!-- hub -->
+    <path android:fillColor="#FFFFFF" android:pathData="M54,54 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path android:fillColor="#E2D8FF" android:pathData="M51,51 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

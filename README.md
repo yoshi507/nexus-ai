@@ -1,11 +1,12 @@
 # Nexus AI
 
-Nexus AI is a lightweight desktop browser for Linux, Windows and macOS for using AI websites with their normal websites and accounts. It does not use API keys, an AI backend, or local language models. Each provider runs in its own persistent Electron session, so sign-ins and site data remain separate.
+Nexus AI is a lightweight browser for Android, Linux, Windows and macOS for using AI websites with their normal websites and accounts. It does not use API keys, an AI backend, or local language models. On desktop each provider runs in its own persistent Electron session, so sign-ins and site data remain separate; on Android each website gets its own WebView with persistent cookies.
 
 ## Download
 
 Grab the latest build from [GitHub Releases](https://github.com/yoshi507/nexus-ai/releases):
 
+- **Android:** `Nexus-AI-1.3.0-android.apk` (Android 8.0+, candidate until tested on a real phone)
 - **Linux x64:** `.AppImage` (any distro) or `.deb` (Debian, Ubuntu, Linux Mint)
 - **Linux arm64:** `-linux-arm64.AppImage` / `-linux-arm64.deb` / `.tar.gz` for 64-bit Raspberry Pi OS and other arm64 Linux (candidate, Pi test pending)
 - **Windows:** `-setup.exe` installer or `-portable.exe` (x64)
@@ -16,17 +17,50 @@ The Windows and macOS builds are not code-signed. Windows SmartScreen may warn �
 On Linux Mint / Debian / Ubuntu:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.3/Nexus-AI-1.2.3-linux-amd64.deb
-sudo apt install ./Nexus-AI-1.2.0-linux-amd64.deb
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.3.0/Nexus-AI-1.3.0-linux-amd64.deb
+sudo apt install ./Nexus-AI-1.3.0-linux-amd64.deb
 ```
 
 Or the AppImage:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.3/Nexus-AI-1.2.3-linux-x86_64.AppImage
-chmod +x Nexus-AI-1.2.0-linux-x86_64.AppImage
-./Nexus-AI-1.2.0-linux-x86_64.AppImage
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.3.0/Nexus-AI-1.3.0-linux-x86_64.AppImage
+chmod +x Nexus-AI-1.3.0-linux-x86_64.AppImage
+./Nexus-AI-1.3.0-linux-x86_64.AppImage
 ```
+
+## Android
+
+Nexus AI for Android is a native Kotlin/Jetpack Compose app (in `android/`)
+with the same six websites plus custom HTTPS sites. Tap ☰ for the pop-out
+sidebar to choose a website; **Settings** is at the bottom of the sidebar.
+Sign-ins persist as cookies, each website keeps its own page and back
+history while the app is open, and you can add/edit/remove websites, switch
+each site between its mobile and desktop version, download files, upload
+files, and use camera/microphone for voice chat (the site asks first, and
+Android asks too). Settings covers theme, accent colour, the default
+mobile/desktop view, and clearing cookies/cache. No tracking, no ads.
+
+Install on your phone:
+
+1. Download `Nexus-AI-1.3.0-android.apk` from
+   [GitHub Releases](https://github.com/yoshi507/nexus-ai/releases) on the phone.
+2. Open it from Files/Downloads and tap **Install**. The first time, Android
+   asks to allow installs from that app — allow it, then tap Install again.
+3. Open **Nexus AI**, tap ☰, pick a website and sign in on the site itself.
+
+Honest limits: some providers (Google in particular) sometimes block
+sign-in inside embedded web views — if a sign-in will not complete in the
+app, use **Open in browser** from the ⋮ menu for that site. Android shares
+one cookie store across the app, so cookies are not partitioned per website
+like the desktop sessions, and removing a website does not delete its
+cookies (Settings → Clear cookies signs out everywhere). Downloads
+generated inside a page (`blob:` URLs) cannot be saved from a WebView; open
+the page in your browser for those. The APK is signed with a stable key, so
+future versions install over the top.
+
+Build it from source with `cd android && bash gradlew testDebugUnitTest
+assembleDebug` (JDK 17). See `android/README.md`.
 
 ## Requirements (from source)
 
@@ -67,7 +101,7 @@ npm run build:mac     # .dmg + .zip (arm64 and x64)
 
 Each command compiles the TypeScript sources, generates the app icon, and
 packages into `release/`. Build on the target operating system (the release
-workflow builds all three on GitHub Actions). To run the tests:
+workflow builds desktop and Android on GitHub Actions). To run the tests:
 
 ```sh
 npm test

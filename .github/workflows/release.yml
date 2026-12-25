@@ -62,9 +62,72 @@ jobs:
             release/*.zip
           if-no-files-found: error
 
+  android:
+    name: Build (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Desktop and Android versions must match
+        shell: bash
+        run: |
+          desktop="$(node -p "require('./package.json').version")"
+          android="$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2)"
+          echo "desktop=$desktop android=$android"
+          test "$desktop" = "$android"
+      - name: Require the stable signing key
+        shell: bash
+        env:
+          NEXUS_KEYSTORE_BASE64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
+          NEXUS_STORE_PASSWORD: ${{ secrets.NEXUS_STORE_PASSWORD }}
+          NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: |
+          # Fail rather than fall back to an ephemeral/debug key: a changed
+          # signer breaks install-over updates on people's phones.
+          if [ -z "$NEXUS_KEYSTORE_BASE64" ] || [ -z "$NEXUS_STORE_PASSWORD" ] \
+              || [ -z "$NEXUS_KEY_PASSWORD" ]; then
+            echo "Android signing secrets are missing; refusing to build a release APK." >&2
+            exit 1
+          fi
+          echo "$NEXUS_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nexus-ai-release.keystore"
+          test -s "$RUNNER_TEMP/nexus-ai-release.keystore"
+      - name: Unit tests and signed release APK
+        working-directory: android
+        env:
+          NEXUS_STORE_PASSWORD: ${{ secrets.NEXUS_STORE_PASSWORD }}
+          NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          export NEXUS_KEYSTORE="$RUNNER_TEMP/nexus-ai-release.keystore"
+          bash gradlew testDebugUnitTest assembleRelease
+      - name: Verify APK signature, version and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          build_tools="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk"
+          "$build_tools/aapt2" dump badging "$apk" | head -5
+          "$build_tools/aapt2" dump badging "$apk" \
+            | grep -q "versionName='$version'"
+          mkdir -p release-android
+          cp "$apk" "release-android/Nexus-AI-${version}-android.apk"
+          sha256sum "release-android/Nexus-AI-${version}-android.apk"
+          ls -lh release-android/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nexus-ai-Android
+          path: release-android/*.apk
+          if-no-files-found: error
+
   publish:
     name: Publish release
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -81,20 +144,29 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           tag="v${version}"
           ls -lh assets/
+          sha256sum assets/*.apk || true
           cat > release-notes.md <<EOF
           ## Nexus AI ${version}
 
-          ### Changed
-          - **Linux arm64** — AppImage, .deb and .tar.gz for 64-bit Raspberry Pi OS and other arm64 Linux, alongside the existing x64 builds. Built on a native arm64 CI runner with package architecture verified in CI. Candidate until tested on a real Raspberry Pi. No other user-facing changes; the app stays on Electron.
+          ### New: Android
+          - **Nexus AI for Android** — native Kotlin/Jetpack Compose app with the same six websites (ChatGPT, Grok, Google Gemini, Claude, Perplexity, Microsoft Copilot) plus custom HTTPS sites. Pop-out drawer sidebar, persistent sign-in cookies, add/edit/remove websites, mobile/desktop site toggle per website, back/forward/reload, address bar, downloads, file uploads, camera/microphone for voice chat with per-site permission, theme + accent colour, and clear cookies/cache in Settings. No tracking, no ads.
+          - Honest limit: some providers (Google in particular) sometimes block sign-in inside embedded web views. If a sign-in will not complete in the app, use **Open in browser** from the ⋮ menu for that site.
+          - Candidate until tested on a real phone. Signed with a stable key, so future APKs install over the top.
+
+          ### Install on Android
+          1. Download \`Nexus-AI-${version}-android.apk\` below on your phone.
+          2. Open it (Files / Downloads) and tap **Install**. Android will ask to allow installs from that app the first time — allow it, then tap Install again.
+          3. Open **Nexus AI**, tap ☰ for the website sidebar, and sign in on each website. Settings is at the bottom of the sidebar.
 
           ### Downloads
+          - **Android:** \`Nexus-AI-${version}-android.apk\` (Android 8.0+)
           - **Linux x64:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
           - **Linux arm64 (Raspberry Pi 64-bit):** \`Nexus-AI-${version}-linux-arm64.AppImage\` or \`Nexus-AI-${version}-linux-arm64.deb\` (.tar.gz also provided for both)
           - **Windows:** \`Nexus-AI-${version}-windows-x64-setup.exe\` (installer) or \`Nexus-AI-${version}-windows-x64-portable.exe\`
           - **macOS:** \`Nexus-AI-${version}-mac-arm64.dmg\` (Apple Silicon) or \`Nexus-AI-${version}-mac-x64.dmg\` (Intel); \`.zip\` versions also provided.
 
           ### Unsigned-build warnings
-          These builds are not code-signed. Windows SmartScreen may warn — choose **More info → Run anyway**. On macOS, right-click the app and choose **Open** the first time (or allow it under System Settings → Privacy & Security).
+          The Windows and macOS builds are not code-signed. Windows SmartScreen may warn — choose **More info → Run anyway**. On macOS, right-click the app and choose **Open** the first time (or allow it under System Settings → Privacy & Security). The Android APK is signed with the project's stable key.
           EOF
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" assets/* --clobber

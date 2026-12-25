@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.0
+
+- **Android app.** Native Kotlin/Jetpack Compose port in `android/`
+  (`com.yoshi507.nexusai`, Android 8.0+): the same six websites as desktop
+  (ChatGPT, Grok, Google Gemini, Claude, Perplexity, Microsoft Copilot)
+  plus custom HTTPS sites, each in its own WebView with persistent
+  sign-in cookies. Pop-out drawer sidebar for choosing websites with
+  Settings at the bottom, add/edit/remove websites, mobile/desktop site
+  toggle per website or globally, back/forward/reload, address bar,
+  external-link handling, downloads via DownloadManager, file uploads,
+  camera/microphone for voice chat with per-site permission, JavaScript
+  dialogs, honest certificate warnings, sign-in popups, theme + accent
+  colour, and clear cookies/cache/all browsing data. No tracking, no ads,
+  no demo data.
+- **Honest Android limits.** Some providers (Google in particular)
+  sometimes block sign-in inside embedded web views; **Open in browser**
+  is offered per site as the fallback. Android shares one cookie store
+  across the app, so cookies are not partitioned per website like the
+  desktop sessions. Candidate until tested on a real phone.
+- **Signing and CI.** The APK is signed with a stable key held outside
+  the repo (GitHub Actions secrets); the release workflow fails rather
+  than fall back to another key, so install-over updates keep working.
+  CI runs the Android unit tests and an emulator smoke test (install,
+  install-over, launch, sidebar, settings, add custom website, with
+  screenshots). Desktop and Android version numbers are checked to match.
+- Desktop is unchanged apart from the version bump; it stays on Electron
+  with Linux x64 + arm64, Windows and macOS builds as before.
+
 ## 1.2.3
 
 - **Linux arm64 builds.** AppImage, .deb and .tar.gz for 64-bit

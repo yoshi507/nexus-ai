@@ -1,7 +1,7 @@
 {
   "name": "nexus-ai",
-  "version": "1.2.3",
-  "description": "A desktop AI website hub for accessing multiple AI providers (Linux, Windows and macOS)",
+  "version": "1.3.0",
+  "description": "An AI website hub for accessing multiple AI providers (Android, Linux, Windows and macOS)",
   "main": "dist/main/main.js",
   "scripts": {
     "start": "npm run compile && electron .",

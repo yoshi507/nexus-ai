@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Indigo/violet from the desktop icon gradient (scripts/generate-icon.js). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#5A48D8" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#3478F6" android:fillAlpha="0.45"
+        android:pathData="M108,108 L108,40 C84,72 60,92 24,108 Z" />
+    <path android:fillColor="#FF6EC7" android:fillAlpha="0.22"
+        android:pathData="M108,108 m-34,0 a34,34 0 1,0 68,0 a34,34 0 1,0 -68,0" />
+</vector>
