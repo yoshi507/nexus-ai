@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
     // Current page state (selected site only).
     private var pageTitle by mutableStateOf("")
     private var pageUrl by mutableStateOf("")
-    private var progress by mutableStateOf(0)
+    private var loadProgress by mutableStateOf(0)
     private var loading by mutableStateOf(false)
     private var canGoBack by mutableStateOf(false)
     private var canGoForward by mutableStateOf(false)
@@ -354,7 +354,7 @@ class MainActivity : ComponentActivity() {
     private inner class NexusChromeClient(private val siteId: String) : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (siteId == selectedId) {
-                progress = newProgress
+                loadProgress = newProgress
                 loading = newProgress < 100
                 refreshNavState(view)
             }
@@ -759,7 +759,7 @@ class MainActivity : ComponentActivity() {
                             )
                             if (loading) {
                                 LinearProgressIndicator(
-                                    progress = { (progress.coerceIn(0, 100)) / 100f },
+                                    progress = { (loadProgress.coerceIn(0, 100)) / 100f },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -805,7 +805,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            if (loading && progress in 1..15) {
+                            if (loading && loadProgress in 1..15) {
                                 CircularProgressIndicator(
                                     Modifier.align(Alignment.Center).size(36.dp)
                                 )
