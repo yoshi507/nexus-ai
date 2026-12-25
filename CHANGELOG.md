@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.3
+
+- **Linux arm64 builds.** AppImage, .deb and .tar.gz for 64-bit
+  Raspberry Pi OS and other arm64 Linux, alongside the existing x64
+  builds. Built on a native arm64 CI runner; package architecture
+  verified in CI. Candidate until tested on a real Raspberry Pi.
+  The app stays on Electron; no other user-facing changes.
+
 ## 1.2.2
 
 - **Dependency update.** Electron 45.3.2 → 45.7.0, electron-builder

@@ -1,6 +1,6 @@
 {
   "name": "nexus-ai",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "A desktop AI website hub for accessing multiple AI providers (Linux, Windows and macOS)",
   "main": "dist/main/main.js",
   "scripts": {
@@ -9,10 +9,11 @@
     "compile": "tsc && node scripts/copy-renderer.js",
     "icon": "node scripts/generate-icon.js",
     "build": "npm run build:linux",
-    "build:linux": "npm run compile && npm run icon && electron-builder --linux --publish never",
+    "build:linux": "npm run compile && npm run icon && electron-builder --linux --x64 --publish never",
     "build:win": "npm run compile && npm run icon && electron-builder --win --publish never",
     "build:mac": "npm run compile && npm run icon && electron-builder --mac --publish never",
-    "test": "npm run compile && node --test"
+    "test": "npm run compile && node --test",
+    "build:linux-arm64": "npm run compile && npm run icon && electron-builder --linux --arm64 --publish never"
   },
   "keywords": [
     "electron",
@@ -109,13 +110,22 @@
         {
           "target": "AppImage",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "deb",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
           ]
         }
       ],

@@ -6,7 +6,8 @@ Nexus AI is a lightweight desktop browser for Linux, Windows and macOS for using
 
 Grab the latest build from [GitHub Releases](https://github.com/yoshi507/nexus-ai/releases):
 
-- **Linux:** `.AppImage` (any distro) or `.deb` (Debian, Ubuntu, Linux Mint)
+- **Linux x64:** `.AppImage` (any distro) or `.deb` (Debian, Ubuntu, Linux Mint)
+- **Linux arm64:** `-linux-arm64.AppImage` / `-linux-arm64.deb` / `.tar.gz` for 64-bit Raspberry Pi OS and other arm64 Linux (candidate, Pi test pending)
 - **Windows:** `-setup.exe` installer or `-portable.exe` (x64)
 - **macOS:** `.dmg` for Apple Silicon (`arm64`) or Intel (`x64`); `.zip` versions are also provided
 
@@ -15,14 +16,14 @@ The Windows and macOS builds are not code-signed. Windows SmartScreen may warn â
 On Linux Mint / Debian / Ubuntu:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.0/Nexus-AI-1.2.0-linux-amd64.deb
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.3/Nexus-AI-1.2.3-linux-amd64.deb
 sudo apt install ./Nexus-AI-1.2.0-linux-amd64.deb
 ```
 
 Or the AppImage:
 
 ```sh
-wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.0/Nexus-AI-1.2.0-linux-x86_64.AppImage
+wget https://github.com/yoshi507/nexus-ai/releases/download/v1.2.3/Nexus-AI-1.2.3-linux-x86_64.AppImage
 chmod +x Nexus-AI-1.2.0-linux-x86_64.AppImage
 ./Nexus-AI-1.2.0-linux-x86_64.AppImage
 ```

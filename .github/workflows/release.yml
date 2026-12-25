@@ -19,6 +19,9 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             command: npm run build:linux
+          - name: Linux-arm64
+            os: ubuntu-24.04-arm
+            command: npm run build:linux-arm64
           - name: Windows
             os: windows-latest
             command: npm run build:win
@@ -40,12 +43,20 @@ jobs:
       - name: List packages
         shell: bash
         run: ls -lh release/
+      - name: Verify Linux package architecture
+        if: startsWith(matrix.name, 'Linux')
+        shell: bash
+        run: |
+          ls -lh release/
+          for f in release/*.deb; do echo "$f: $(dpkg-deb -f "$f" Architecture)"; done
+          file release/*.AppImage
       - uses: actions/upload-artifact@v7
         with:
           name: nexus-ai-${{ matrix.name }}
           path: |
             release/*.AppImage
             release/*.deb
+            release/*.tar.gz
             release/*.exe
             release/*.dmg
             release/*.zip
@@ -74,10 +85,11 @@ jobs:
           ## Nexus AI ${version}
 
           ### Changed
-          - **Dependency update** — Electron 45.7.0, electron-builder 26.18.1, TypeScript 6.0.3. No user-facing changes.
+          - **Linux arm64** — AppImage, .deb and .tar.gz for 64-bit Raspberry Pi OS and other arm64 Linux, alongside the existing x64 builds. Built on a native arm64 CI runner with package architecture verified in CI. Candidate until tested on a real Raspberry Pi. No other user-facing changes; the app stays on Electron.
 
           ### Downloads
-          - **Linux:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
+          - **Linux x64:** \`Nexus-AI-${version}-linux-x86_64.AppImage\` or \`Nexus-AI-${version}-linux-amd64.deb\`
+          - **Linux arm64 (Raspberry Pi 64-bit):** \`Nexus-AI-${version}-linux-arm64.AppImage\` or \`Nexus-AI-${version}-linux-arm64.deb\` (.tar.gz also provided for both)
           - **Windows:** \`Nexus-AI-${version}-windows-x64-setup.exe\` (installer) or \`Nexus-AI-${version}-windows-x64-portable.exe\`
           - **macOS:** \`Nexus-AI-${version}-mac-arm64.dmg\` (Apple Silicon) or \`Nexus-AI-${version}-mac-x64.dmg\` (Intel); \`.zip\` versions also provided.
 
