@@ -28,7 +28,7 @@
   "dependencies": {},
   "devDependencies": {
     "@types/node": "22.20.8",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "electron-builder": "26.18.1",
     "typescript": "6.0.3"
   },
